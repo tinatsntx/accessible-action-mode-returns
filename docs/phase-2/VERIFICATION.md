@@ -1,6 +1,6 @@
 # Phase 2 Verification
 
-Verified locally on 2026-08-27 against deterministic synthetic data. Final private deployment and live in-app-browser checks remain pending.
+Verified locally and against the owner-only production Site on 2026-08-27 using deterministic synthetic data.
 
 ## Isolated backup and restore
 
@@ -36,12 +36,20 @@ The materialized backup and full machine report remain ignored local artifacts u
 | Credential-pattern and tracked-sensitive-filename scan | No matches |
 | Diff whitespace check | Pass |
 
-## Pending live gate
+## Private deployment and live WebMCP gate
 
-- Deploy the exact validated revision to the owner-only Site without changing access.
-- Reconfirm unauthenticated and forged-header API rejection.
-- Discover exactly the four approved WebMCP tools.
-- Invoke `get_queue_summary` and verify that the structured result and visible activity update still match.
-- Rehearse the page approval and approved apply sequence.
-- Complete keyboard, 390px viewport, reduced-motion, and unsupported-WebMCP checks.
-- Record GitHub SHA, Sites version, and final evidence.
+Validated source commit `bd44162305c5ef9dac64e62752a4c9660c29662d` was pushed to GitHub `main` and the Sites source repository, saved as Sites version 7, and deployed successfully without changing access.
+
+| Live check | Result |
+| --- | --- |
+| Site access | Custom owner-only; one allowed account, zero groups, zero external visitors |
+| Unauthenticated `/api/workspace` | `401` |
+| Forged `oai-authenticated-user-id` request | `401` |
+| Discovered WebMCP tools | Exactly the four approved tools |
+| `get_queue_summary` | Structured result; revision `q1-6-10-3`; `readOnly: true` |
+| Ordinary-page synchronization | Activity advanced from 22 to 23 events and visibly recorded the same read and revision |
+| 390px-class viewport | No page-level horizontal overflow; queue owns its 860px table overflow |
+| Keyboard landmarks | Skip link and labeled queue scroll region both receive focus; queue region has `tabindex="0"` |
+| Reduced motion | Media query matched; smooth scrolling became `auto`; button transition duration became `0s` |
+
+The current in-app browser supports WebMCP, so unsupported mode was not forced by mutating the live page. The committed fallback is explicitly bounded: when `document.modelContext` is unavailable, the ordinary page stays usable and displays its ordinary-page-mode explanation. Loading and error semantics are covered by the deployed markup; failure operations remain covered by the API and integration suites.

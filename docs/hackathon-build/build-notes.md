@@ -64,3 +64,14 @@
 - Added a local-only logical D1 backup/restore drill that materializes a versioned JSON snapshot, restores into a separate migrated database, verifies exact content and schema digests, checks tenant row isolation, and proves corruption detection.
 - Added operator-owned incident, rollback, recovery, accessibility, and repeatable-demo gates without claiming a production backup or real-pilot readiness.
 - Recorded the live WebMCP Challenge dates, deliverables, judging criteria, evidence inventory, and seven explicit owner gates in `docs/phase-2/CHALLENGE-READINESS.md`.
+
+## 2026-08-27 — Phase 2 private release proof
+
+- Passed 31 tests across five files, TypeScript, ESLint, the production build, a zero-finding production dependency audit, whitespace validation, and sensitive-pattern scans.
+- Repeated the isolated D1 logical backup and restore: the 8,733-byte snapshot restored with an exact digest match, tenant row isolation, six zero-count logical integrity checks on both databases, and a detected tamper negative control.
+- Pushed validated commit `bd44162305c5ef9dac64e62752a4c9660c29662d` directly to GitHub `main`; the remote SHA matched. No GitHub Actions workflow is configured for this repository.
+- Deployed Sites version 7 to the existing owner-only Site. Access remained one owner account with no groups, editors, or external visitors.
+- Confirmed unauthenticated and forged-identity `/api/workspace` requests both return `401`.
+- In ChatGPT's in-app browser, discovered exactly the four approved WebMCP tools, invoked read-only `get_queue_summary`, received queue revision `q1-6-10-3`, and watched the ordinary activity timeline advance from 22 to 23 events with the same tool name and revision.
+- Verified no page-level overflow at a 390px-class viewport, keyboard-focusable skip/table landmarks, and reduced-motion removal of smooth scrolling and button transitions.
+- Left the Site and repository private. Official rules acknowledgement, an open-source license, repository visibility, judge access, video publication, and Devpost submission remain owner-gated.
