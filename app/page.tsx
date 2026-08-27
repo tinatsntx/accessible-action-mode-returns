@@ -251,20 +251,22 @@ export default function Home() {
   );
 
   if (loading) {
-    return <main className="state-screen" aria-busy="true"><div className="loading-mark" aria-hidden="true">IR</div><h1>Opening the recovery workspace</h1><p>Loading the isolated synthetic queue and its audit history.</p></main>;
+    return <main className="state-screen" aria-busy="true" aria-live="polite" role="status"><div className="loading-mark" aria-hidden="true">IR</div><h1>Opening the recovery workspace</h1><p>Loading the isolated synthetic queue and its audit history.</p></main>;
   }
 
   if (loadError || !workspace) {
-    return <main className="state-screen"><div className="loading-mark loading-mark--error" aria-hidden="true">!</div><h1>The recovery workspace could not open</h1><p>{loadError ?? 'A signed-in workspace is required.'}</p><button className="button button--primary" onClick={() => location.reload()}>Try again</button></main>;
+    return <main className="state-screen" role="alert"><div className="loading-mark loading-mark--error" aria-hidden="true">!</div><h1>The recovery workspace could not open</h1><p>{loadError ?? 'A signed-in workspace is required.'}</p><button type="button" className="button button--primary" onClick={() => location.reload()}>Try again</button></main>;
   }
 
   const can = (capability: ClinicCapability) => workspace.viewer.capabilities.includes(capability);
 
   return (
+    <>
+    <a className="skip-link" href="#main-content">Skip to recovery workspace</a>
     <main className="app-shell">
       <header className="topbar">
         <a className="brand" href="#queue" aria-label="Intake Rescue home"><span className="brand-mark" aria-hidden="true">IR</span><span><strong>Intake Rescue</strong><small>Synthetic recovery workspace</small></span></a>
-        <div className="topbar-actions"><span className="viewer-label">{workspace.clinic.name} · {statusLabel(workspace.viewer.role)} · {workspace.viewer.displayName}</span><div className={`tool-pill tool-pill--${toolStatus}`}><span aria-hidden="true" />{toolStatus === 'ready' && '4 WebMCP tools ready'}{toolStatus === 'checking' && 'Registering site tools'}{toolStatus === 'unsupported' && 'Ordinary page mode'}{toolStatus === 'error' && 'Tool registration needs attention'}</div></div>
+        <div className="topbar-actions"><span className="viewer-label">{workspace.clinic.name} · {statusLabel(workspace.viewer.role)} · {workspace.viewer.displayName}</span><div className={`tool-pill tool-pill--${toolStatus}`} role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true" />{toolStatus === 'ready' && '4 WebMCP tools ready'}{toolStatus === 'checking' && 'Registering site tools'}{toolStatus === 'unsupported' && 'Ordinary page mode'}{toolStatus === 'error' && 'Tool registration needs attention'}</div></div>
       </header>
 
       <section className="workspace" id="queue">
@@ -273,8 +275,8 @@ export default function Home() {
           <div className="scope-note"><span>Pilot boundary</span><strong>Synthetic records only</strong><p>Clinic role: {statusLabel(workspace.viewer.role)}. Applying a batch records a simulation. It never contacts a person or external system.</p></div>
         </aside>
 
-        <div className="content">
-          {notice && <div className={`notice notice--${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}><strong>{notice.kind === 'success' ? 'Recorded' : 'Not completed'}</strong><span>{notice.message}</span><button aria-label="Dismiss notice" onClick={() => setNotice(null)}>×</button></div>}
+        <div className="content" id="main-content" tabIndex={-1}>
+          {notice && <div className={`notice notice--${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}><strong>{notice.kind === 'success' ? 'Recorded' : 'Not completed'}</strong><span>{notice.message}</span><button type="button" aria-label="Dismiss notice" onClick={() => setNotice(null)}>×</button></div>}
           <div className="intro-row"><div><p className="eyebrow">Queue revision {workspace.queueRevision}</p><h1>Recover the queue</h1><p className="lede">Turn stalled synthetic intake requests into an explainable, staff-approved recovery plan—without giving the agent approval authority.</p></div><div className="principle"><span>Operating principle</span><p>The agent organizes. Deterministic rules govern. Staff decides.</p></div></div>
           {toolStatus === 'unsupported' && <div className="browser-note" role="note"><strong>The page is fully usable here.</strong><span>Open it in ChatGPT&apos;s in-app browser to let the agent discover and invoke the four WebMCP tools.</span></div>}
 
@@ -285,13 +287,13 @@ export default function Home() {
             <article><span>Oldest stalled</span><strong>{workspace.summary.oldestStalledHours}h</strong><small>Fictional request age</small></article>
           </section>
 
-          <section className="queue-card">
-            <div className="section-heading"><div><p className="eyebrow">Durable D1 state</p><h2>Intake requests</h2></div><span>{workspace.summary.totalRequests} fictional records</span></div>
+          <section className="queue-card" aria-labelledby="intake-requests-heading">
+            <div className="section-heading"><div><p className="eyebrow">Durable D1 state</p><h2 id="intake-requests-heading">Intake requests</h2></div><span>{workspace.summary.totalRequests} fictional records</span></div>
             {workspace.requests.length === 0 ? <div className="empty-panel"><strong>No requests in this workspace</strong><p>{can('reset') ? 'Use reset to restore the synthetic demonstration.' : 'Ask a clinic owner to restore the synthetic demonstration.'}</p></div> : (
-              <div className="table-wrap"><table><thead><tr><th>Request</th><th>Status</th><th>Waiting</th><th>Missing step</th><th>Last outreach</th><th>Next allowed action</th><th>History</th></tr></thead><tbody>
+              <div className="table-wrap" role="region" aria-label="Intake requests table" tabIndex={0}><table><caption className="sr-only">Synthetic intake requests, their current state, missing step, outreach history, and next policy-allowed action.</caption><thead><tr><th>Request</th><th>Status</th><th>Waiting</th><th>Missing step</th><th>Last outreach</th><th>Next allowed action</th><th>History</th></tr></thead><tbody>
                 {workspace.requests.map((request) => {
                   const history = workspace.auditEvents.filter((event) => event.entityId === request.id);
-                  return <tr key={request.id}><td><strong>{request.id}</strong><small>Version {request.version} · fictional</small></td><td><span className={`status-badge status-badge--${request.status}`}>{statusLabel(request.status)}</span></td><td>{request.ageHours === null ? '—' : <span className="age-badge">{request.ageHours}h</span>}</td><td>{request.missingStep ?? 'Complete'}</td><td>{request.lastOutreach}</td><td>{request.nextAllowedAction}</td><td><details className="history-popover"><summary>{history.length} events</summary><div>{history.length === 0 ? <p>No request-specific events yet.</p> : history.map((event) => <p key={event.id}><strong>{eventTitle(event)}</strong><time>{formatDateTime(event.createdAt)}</time></p>)}</div></details></td></tr>;
+                  return <tr key={request.id}><td><strong>{request.id}</strong><small>Version {request.version} · fictional</small></td><td><span className={`status-badge status-badge--${request.status}`}>{statusLabel(request.status)}</span></td><td>{request.ageHours === null ? '—' : <span className="age-badge">{request.ageHours}h</span>}</td><td>{request.missingStep ?? 'Complete'}</td><td>{request.lastOutreach}</td><td>{request.nextAllowedAction}</td><td><details className="history-popover"><summary>{history.length} events</summary><div>{history.length === 0 ? <p>No request-specific events yet.</p> : history.map((event) => <p key={event.id}><strong>{eventTitle(event)}</strong><time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time></p>)}</div></details></td></tr>;
                 })}
               </tbody></table></div>
             )}
@@ -302,7 +304,7 @@ export default function Home() {
             {!latestBatch ? <div className="empty-panel empty-panel--review"><div className="activity-icon" aria-hidden="true">◇</div><div><strong>No recovery batch staged</strong><p>Ask ChatGPT to get the queue summary, then stage a recovery plan using that queue revision.</p></div></div> : (
               <div className="batch-layout">
                 <div className="batch-summary"><p className="eyebrow">{latestBatch.id}</p><h3>{latestBatch.proposedCount} proposed · {latestBatch.blockedCount} blocked</h3><dl><div><dt>Policy</dt><dd>{latestBatch.policyVersion}</dd></div><div><dt>Batch version</dt><dd>{latestBatch.version}</dd></div><div><dt>Queue captured</dt><dd>{latestBatch.queueRevision}</dd></div><div><dt>Created</dt><dd>{formatDateTime(latestBatch.createdAt)}</dd></div></dl>
-                  {latestBatch.status === 'draft' && (can('decide') ? <div className="decision-panel"><label htmlFor="rejection-reason">Optional rejection reason</label><input id="rejection-reason" value={rejectionReason} maxLength={400} onChange={(event) => setRejectionReason(event.target.value)} placeholder="What should change?"/><div className="decision-actions"><button className="button button--primary" disabled={Boolean(busyAction) || latestBatch.proposedCount === 0} onClick={() => decideBatch('approve')}>{busyAction === `approve-${latestBatch.id}` ? 'Approving…' : 'Approve batch'}</button><button className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => decideBatch('reject')}>{busyAction === `reject-${latestBatch.id}` ? 'Rejecting…' : 'Reject'}</button></div><p>Only this ordinary page can record the staff decision. No approval WebMCP tool exists.</p></div> : <div className="decision-record"><strong>Read-only clinic role</strong><p>An owner or intake staff member must approve or reject this batch.</p></div>)}
+                  {latestBatch.status === 'draft' && (can('decide') ? <div className="decision-panel"><label htmlFor="rejection-reason">Optional rejection reason</label><input id="rejection-reason" aria-describedby="decision-help" value={rejectionReason} maxLength={400} onChange={(event) => setRejectionReason(event.target.value)} placeholder="What should change?"/><div className="decision-actions"><button type="button" className="button button--primary" disabled={Boolean(busyAction) || latestBatch.proposedCount === 0} onClick={() => decideBatch('approve')}>{busyAction === `approve-${latestBatch.id}` ? 'Approving…' : 'Approve batch'}</button><button type="button" className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => decideBatch('reject')}>{busyAction === `reject-${latestBatch.id}` ? 'Rejecting…' : 'Reject'}</button></div><p id="decision-help">Only this ordinary page can record the staff decision. No approval WebMCP tool exists.</p></div> : <div className="decision-record"><strong>Read-only clinic role</strong><p>An owner or intake staff member must approve or reject this batch.</p></div>)}
                   {latestBatch.status !== 'draft' && <div className={`decision-record decision-record--${latestBatch.status}`}><strong>{statusLabel(latestBatch.status)}</strong><p>{latestBatch.status === 'approved' && `Approved by ${actorLabel(latestBatch.approvedBy!, workspace.viewer.actorId)}. Ask the agent to apply batch version ${latestBatch.version}.`}{latestBatch.status === 'rejected' && `Rejected by ${actorLabel(latestBatch.rejectedBy!, workspace.viewer.actorId)}${latestBatch.rejectionReason ? `: ${latestBatch.rejectionReason}` : '.'}`}{latestBatch.status === 'applied' && `Applied once at ${formatDateTime(latestBatch.appliedAt!)}. All recorded actions were simulated.`}</p></div>}
                 </div>
                 <ol className="action-list">{latestBatch.actions.map((action) => <li key={action.id} className={action.status === 'blocked' ? 'action-item action-item--blocked' : 'action-item'}><div className="action-state" aria-hidden="true">{action.status === 'blocked' ? '×' : action.status === 'applied' ? '✓' : '→'}</div><div><div className="action-heading"><strong>{action.requestId}</strong><code>{action.ruleId}</code><span>{statusLabel(action.status)}</span></div><p>{action.rationale}</p>{action.preview && <blockquote>{action.preview}</blockquote>}{action.blockedReason && <small>{action.blockedReason}</small>}</div></li>)}</ol>
@@ -312,15 +314,16 @@ export default function Home() {
 
           <section className="demo-card" aria-label="Synthetic demo controls">
             <div><p className="eyebrow">UI-only demonstration controls</p><h2>Complete the recovery story</h2><p>{inboundCandidate ? `A simulated recovery action exists for ${inboundCandidate.id}. Record its fictional intake completion to move it forward.` : completedInboundId ? `${completedInboundId} is ready for staff review. Replay the same event to prove duplicate rejection.` : 'Apply an approved batch first. Then a synthetic inbound completion becomes available here.'}</p></div>
-            <div className="demo-actions">{can('complete_inbound') && inboundCandidate && <button className="button button--primary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(inboundCandidate.id)}>{busyAction === `inbound-${inboundCandidate.id}` ? 'Recording…' : `Complete ${inboundCandidate.id}`}</button>}{can('complete_inbound') && !inboundCandidate && completedInboundId && <button className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(completedInboundId)}>Replay inbound event</button>}{can('reset') && <button className="button button--quiet" disabled={Boolean(busyAction)} onClick={() => void runPageAction('reset', '/api/demo', { operation: 'reset', idempotencyKey: `reset_${workspace.queueRevision}` }, 'The isolated synthetic workspace was restored.')}>{busyAction === 'reset' ? 'Resetting…' : 'Reset demo'}</button>}{!can('complete_inbound') && <span className="viewer-label">Read-only role</span>}</div>
+            <div className="demo-actions">{can('complete_inbound') && inboundCandidate && <button type="button" className="button button--primary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(inboundCandidate.id)}>{busyAction === `inbound-${inboundCandidate.id}` ? 'Recording…' : `Complete ${inboundCandidate.id}`}</button>}{can('complete_inbound') && !inboundCandidate && completedInboundId && <button type="button" className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(completedInboundId)}>Replay inbound event</button>}{can('reset') && <button type="button" className="button button--quiet" disabled={Boolean(busyAction)} onClick={() => void runPageAction('reset', '/api/demo', { operation: 'reset', idempotencyKey: `reset_${workspace.queueRevision}` }, 'The isolated synthetic workspace was restored.')}>{busyAction === 'reset' ? 'Resetting…' : 'Reset demo'}</button>}{!can('complete_inbound') && <span className="viewer-label">Read-only role</span>}</div>
           </section>
 
-          <section className="activity-card" id="activity" aria-live="polite">
-            <div className="section-heading"><div><p className="eyebrow">Shared durable state</p><h2>Activity timeline</h2></div><span>{workspace.auditEvents.length} recent events</span></div>
+          <section className="activity-card" id="activity" aria-labelledby="activity-heading">
+            <div className="section-heading"><div><p className="eyebrow">Shared durable state</p><h2 id="activity-heading">Activity timeline</h2></div><span aria-live="polite" aria-atomic="true">{workspace.auditEvents.length} recent events</span></div>
             {workspace.auditEvents.length === 0 ? <div className="empty-panel"><strong>No activity yet</strong><p>Agent and page actions will appear here.</p></div> : <ol className="activity-list">{workspace.auditEvents.map((event) => <li key={event.id}><div className={`activity-icon ${event.eventType.includes('rejected') ? 'activity-icon--blocked' : 'activity-icon--success'}`} aria-hidden="true">{event.eventType.includes('rejected') ? '×' : '✓'}</div><div><strong>{eventTitle(event)}</strong><p>{event.toolName ? <><code>{event.toolName}</code> · </> : null}{actorLabel(event.actorId, workspace.viewer.actorId)}{event.entityId ? ` · ${event.entityId}` : ''}{typeof event.details.code === 'string' ? ` · ${event.details.code}` : ''}</p></div><time dateTime={event.createdAt}>{formatClock(event.createdAt)}</time></li>)}</ol>}
           </section>
         </div>
       </section>
     </main>
+    </>
   );
 }

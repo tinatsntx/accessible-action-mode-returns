@@ -2,11 +2,11 @@
   "plugin": "devpost-hackathon",
   "version": 2,
   "hackathon": {
-    "slug": "openai",
-    "name": "OpenAI Build Week",
-    "url": "https://openai.devpost.com/",
+    "slug": "webmcp",
+    "name": "The WebMCP Challenge",
+    "url": "https://webmcp.devpost.com/",
     "selected": true,
-    "source": "known"
+    "source": "live"
   },
   "participant": {
     "name": "",
@@ -18,7 +18,7 @@
     "ai_usage": "ChatGPT invokes explicit WebMCP tools; deterministic policy governs all proposed and simulated actions.",
     "codex_usage": "Codex maintains the durable specification, implementation, tests, and private deployment from the repository."
   },
-  "current_stage": "resources",
+  "current_stage": "review-hackathon-rules",
   "completed_stages": [
     "start-hackathon"
   ],
@@ -40,5 +40,5 @@
     "draft_file": "devpost-submission.md",
     "status": "not-started"
   },
-  "next_command": "prepare-submission"
+  "next_command": "review-hackathon-rules"
 }

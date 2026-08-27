@@ -44,4 +44,4 @@ ChatGPT may read, stage a draft, inspect it, and apply an already approved uncha
 
 ## Devpost handoff gate
 
-The technical story and evidence are ready. The official `devpost-submission.md` was not created because the repository state records `rules_acknowledged: false`, and the official event currently reports closed. Review and acknowledge the official rules before beginning any owner-led submission workflow; no submission has been sent.
+The technical story and evidence are ready for OpenAI's current **The WebMCP Challenge** on Devpost. Submissions close September 3, 2026 at 1:00 p.m. Pacific Time. The official `devpost-submission.md` has not been created because the repository state records `rules_acknowledged: false`. Review and acknowledge the official rules before drafting. The required public repository and license, judge access, public YouTube video, and final submission are separate owner gates; nothing has been sent.

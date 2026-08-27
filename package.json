@@ -12,6 +12,7 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "test": "vitest run --config vitest.config.ts",
     "test:watch": "vitest --config vitest.config.ts",
+    "backup:drill": "node scripts/backup-restore-drill.mjs --backup outputs/intake-rescue-synthetic-backup.json --report outputs/backup-restore-report.json",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

@@ -3,7 +3,7 @@
 ## 2026-08-27 — Build contract established
 
 - Confirmed the durable repository mission and vision before implementation.
-- Resolved the live Devpost event as **OpenAI Build Week** (`openai`); the authenticated participant is already registered, so no Devpost registration write occurred.
+- The first event lookup incorrectly selected the closed **OpenAI Build Week** (`openai`). No Devpost registration or submission write occurred; the correction later in this journal supersedes that selection.
 - Recorded owner scope expansion from the original read-only gate to the four-tool synthetic recovery demonstration.
 - Selected autonomous execution, three live review points, four grouped direct-to-`main` commits, and no pull request.
 - Kept the private Site, private repository, synthetic-only data, and no-outbound boundary invariant.
@@ -53,4 +53,14 @@
 - Hardened the deployable dependency graph to zero production audit findings. The full development audit has four moderate transitive findings in `drizzle-kit`'s legacy `esbuild` loader; npm offers only a breaking downgrade, so it was not forced into the validated toolchain.
 - Passed TypeScript, ESLint, the production build, nine policy tests, and seven D1 integration tests after the dependency updates.
 - Saved staged, approved, and recovered-state screenshots plus the demo and verification handoff documents.
-- The official Devpost draft remains intentionally uncreated: rules have not been acknowledged, and the live event reports closed. No submission write occurred.
+- The official Devpost draft remains intentionally uncreated because rules have not been acknowledged. No submission write occurred.
+
+## 2026-08-27 — Phase 2 synthetic operational readiness authorized
+
+- Corrected the current event target to OpenAI's **The WebMCP Challenge** (`webmcp`) on Devpost. Live official data reports submissions open through September 3, 2026 at 1:00 p.m. Pacific Time; the authenticated participant is registered and has not submitted.
+- Verified that Intake Rescue's first commit is dated August 26, 2026, inside the August 25–September 3 submission period, so the challenge project is new rather than a pre-existing-project extension.
+- Kept the official Devpost draft blocked until the owner acknowledges the rules. Public repository licensing and visibility, judge access, public YouTube publication, and final submission remain separate owner gates.
+- Preserved the owner-only Site, private repository, four-tool WebMCP surface, page-only human controls, synthetic-only data, and no-outbound boundary.
+- Added a local-only logical D1 backup/restore drill that materializes a versioned JSON snapshot, restores into a separate migrated database, verifies exact content and schema digests, checks tenant row isolation, and proves corruption detection.
+- Added operator-owned incident, rollback, recovery, accessibility, and repeatable-demo gates without claiming a production backup or real-pilot readiness.
+- Recorded the live WebMCP Challenge dates, deliverables, judging criteria, evidence inventory, and seven explicit owner gates in `docs/phase-2/CHALLENGE-READINESS.md`.

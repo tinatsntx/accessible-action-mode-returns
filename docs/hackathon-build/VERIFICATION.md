@@ -55,4 +55,4 @@ The final clean rehearsal finished at queue revision `q1-6-10-3` with two stalle
 
 This proves the complete synthetic hackathon mission. It does not authorize real patient data, outbound communication, clinical inference, production integrations, public access, or a Devpost submission.
 
-The Devpost-specific drafting workflow remains paused because official rules have not been acknowledged. The live event reports closed, so no submission write was attempted. The owner can run `$review-hackathon-rules` before deciding whether any submission follow-up is appropriate.
+The Devpost-specific drafting workflow remains paused because official rules have not been acknowledged. The active event is OpenAI's **The WebMCP Challenge**, with submissions open until September 3, 2026 at 1:00 p.m. Pacific Time. No submission write was attempted. The owner can run `$review-hackathon-rules` before drafting; repository visibility and licensing, judge access, public video publication, and final submission remain separately owner-gated.
