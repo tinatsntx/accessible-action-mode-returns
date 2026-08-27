@@ -46,6 +46,15 @@ The long-term product may support:
 
 These capabilities should be added only when they preserve the central operating model: structured agent access, deterministic workflow rules, and human authority over consequential actions.
 
+## Post-hackathon roadmap
+
+1. Pilot hardening: clinic tenancy, roles, retention, backup and recovery, observability, and formal security and privacy review.
+2. Owner-approved integrations: practice-management adapters and draft-only communication providers behind explicit activation gates.
+3. Configurable, versioned policies; exception queues; intake-completion metrics; and workload reporting.
+4. Carefully validated expansion to other outpatient specialties with similar administrative abandonment.
+
+This roadmap is deliberately outside the synthetic hackathon build. It does not authorize production integrations, real data, or live outreach.
+
 ## What will not change
 
 Even as the product expands:

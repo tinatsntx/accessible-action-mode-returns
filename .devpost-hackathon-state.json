@@ -1,0 +1,43 @@
+{
+  "plugin": "devpost-hackathon",
+  "version": 2,
+  "hackathon": {
+    "slug": "openai",
+    "name": "OpenAI Build Week",
+    "url": "https://openai.devpost.com/",
+    "selected": true,
+    "source": "known"
+  },
+  "participant": {
+    "name": "",
+    "display_name": "Tina"
+  },
+  "project": {
+    "name": "Intake Rescue",
+    "summary": "A human-controlled recovery queue for stalled behavioral-health intake requests.",
+    "ai_usage": "ChatGPT invokes explicit WebMCP tools; deterministic policy governs all proposed and simulated actions.",
+    "codex_usage": "Codex maintains the durable specification, implementation, tests, and private deployment from the repository."
+  },
+  "current_stage": "resources",
+  "completed_stages": [
+    "start-hackathon"
+  ],
+  "rules_acknowledged": false,
+  "learning": {
+    "status": "in-progress",
+    "current_step": "build",
+    "completed_steps": [
+      "scope",
+      "prd",
+      "spec",
+      "checklist"
+    ],
+    "plan_file": "docs/hackathon-build/spec.md",
+    "checklist_file": "docs/hackathon-build/checklist.md"
+  },
+  "submission": {
+    "draft_file": "devpost-submission.md",
+    "status": "not-started"
+  },
+  "next_command": "build-project"
+}

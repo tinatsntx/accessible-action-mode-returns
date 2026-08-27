@@ -31,7 +31,7 @@ Intake Rescue gives staff one recovery queue for incomplete new-patient requests
 
 ## Hackathon proof
 
-For the OpenAI WebMCP Challenge, Intake Rescue will prove one complete interaction:
+For OpenAI Build Week, Intake Rescue will prove one complete WebMCP interaction:
 
 > One staff member uses an agent to turn a queue of stalled new-patient requests into a classified, staged, human-approved recovery plan without opening and interpreting every record manually.
 

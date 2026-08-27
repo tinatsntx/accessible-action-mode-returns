@@ -10,4 +10,6 @@ Before making product or implementation decisions, read:
 
 Chat records discussion and decisions; GitHub stores the current truth. When a decision changes project direction, update the relevant repository document in the same change.
 
-For the current gate, keep the implementation to one read-only WebMCP tool named `get_queue_summary`. Do not add state-changing tools, production integrations, real patient data, or outbound actions without an explicit scope change from the owner.
+The owner expanded the active gate on 2026-08-27 to the complete synthetic recovery demonstration described in `docs/hackathon-build/`. The approved WebMCP surface is limited to `get_queue_summary`, `stage_recovery_plan`, `get_recovery_batch`, and `apply_approved_recovery_batch`. Approval, rejection, reset, and synthetic inbound completion remain ordinary-page controls only.
+
+Do not add production integrations, real patient data, real outbound actions, clinical inference, or a public-access change without another explicit scope change from the owner.
