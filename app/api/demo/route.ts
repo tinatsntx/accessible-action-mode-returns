@@ -1,16 +1,21 @@
 import { getPrincipal } from '@/lib/auth';
 import { errorResponse, WorkflowError } from '@/lib/errors';
-import { completeSyntheticInbound, resetDemoWorkspace } from '@/lib/repository';
+import { completeSyntheticInbound, recordRejectedOperation, resetDemoWorkspace } from '@/lib/repository';
+import type { Principal } from '@/lib/contracts';
 import { idempotencyKey, jsonBody, requiredString, requirePageControl } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  let principal: Principal | null = null;
+  let operation = 'demo_request';
+  let entityId: string | null = null;
   try {
     requirePageControl(request);
-    const principal = getPrincipal(request);
+    principal = getPrincipal(request);
     const body = await jsonBody(request);
-    const operation = requiredString(body.operation, 'operation', 40);
+    operation = requiredString(body.operation, 'operation', 40);
+    entityId = typeof body.requestId === 'string' ? body.requestId : null;
 
     if (operation === 'completeInbound') {
       const result = await completeSyntheticInbound(principal, {
@@ -29,6 +34,18 @@ export async function POST(request: Request) {
 
     throw new WorkflowError(400, 'unsupported_operation', `Unsupported demo operation: ${operation}.`);
   } catch (error) {
+    if (principal && error instanceof WorkflowError) {
+      try {
+        await recordRejectedOperation(principal, {
+          operation,
+          code: error.code,
+          message: error.message,
+          entityId,
+        });
+      } catch (auditError) {
+        console.error('Could not audit rejected demo operation', auditError);
+      }
+    }
     return errorResponse(error);
   }
 }

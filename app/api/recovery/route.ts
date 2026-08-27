@@ -4,8 +4,10 @@ import {
   applyRecoveryBatch,
   decideRecoveryBatch,
   inspectRecoveryBatch,
+  recordRejectedOperation,
   stageRecoveryPlan,
 } from '@/lib/repository';
+import type { Principal } from '@/lib/contracts';
 import {
   expectedVersion,
   idempotencyKey,
@@ -30,10 +32,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  let principal: Principal | null = null;
+  let operation = 'recovery_request';
+  let entityId: string | null = null;
   try {
-    const principal = getPrincipal(request);
+    principal = getPrincipal(request);
     const body = await jsonBody(request);
-    const operation = requiredString(body.operation, 'operation', 40);
+    operation = requiredString(body.operation, 'operation', 40);
+    entityId = typeof body.batchId === 'string' ? body.batchId : null;
 
     if (operation === 'stage') {
       const result = await stageRecoveryPlan(principal, {
@@ -66,6 +72,19 @@ export async function POST(request: Request) {
 
     throw new WorkflowError(400, 'unsupported_operation', `Unsupported recovery operation: ${operation}.`);
   } catch (error) {
+    if (principal && error instanceof WorkflowError) {
+      try {
+        await recordRejectedOperation(principal, {
+          operation,
+          code: error.code,
+          message: error.message,
+          entityId,
+          toolName: operation === 'stage' ? 'stage_recovery_plan' : operation === 'apply' ? 'apply_approved_recovery_batch' : null,
+        });
+      } catch (auditError) {
+        console.error('Could not audit rejected recovery operation', auditError);
+      }
+    }
     return errorResponse(error);
   }
 }

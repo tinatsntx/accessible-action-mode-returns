@@ -392,6 +392,24 @@ export async function getWorkspace(principal: Principal, options?: { auditTool?:
   return snapshotFromDb(db, principal, now);
 }
 
+export async function recordRejectedOperation(
+  principal: Principal,
+  input: { operation: string; code: string; message: string; entityId?: string | null; toolName?: string | null },
+) {
+  const now = new Date();
+  const db = await readyRepository(principal, now);
+  const sequence = await nextAuditSequence(db, principal.id);
+  await auditStatement(db, principal.id, sequence, {
+    eventType: 'workflow_rejected',
+    actorId: principal.id,
+    toolName: input.toolName ?? null,
+    entityType: input.entityId ? 'workflow_entity' : 'workspace',
+    entityId: input.entityId ?? null,
+    details: { operation: input.operation, code: input.code, message: input.message },
+    createdAt: now.toISOString(),
+  }).run();
+}
+
 async function ownedBatch(db: D1Database, workspaceId: string, batchId: string) {
   const row = await db
     .prepare(`SELECT id, status, queue_revision, version, policy_version, created_by, approved_by, rejected_by,

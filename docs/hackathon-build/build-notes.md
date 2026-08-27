@@ -20,12 +20,23 @@
 ## Progress
 
 - [x] Milestone 1 — durable build truth
-- [ ] Milestone 2 — per-user D1 state
-- [ ] Milestone 3 — policy rules
-- [ ] Milestone 4 — server workflow
+- [x] Milestone 2 — per-user D1 state
+- [x] Milestone 3 — policy rules
+- [x] Milestone 4 — server workflow
 - [ ] Milestone 5 — durable queue read
-- [ ] Milestone 6 — staging and inspection
-- [ ] Milestone 7 — page approval
+- [x] Milestone 6 — staging and inspection
+- [x] Milestone 7 — page approval
 - [ ] Milestone 8 — approved application
-- [ ] Milestone 9 — inbound outcome and timeline
+- [x] Milestone 9 — inbound outcome and timeline
 - [ ] Milestone 10 — hardening and submission handoff
+
+## 2026-08-27 — Local workflow proof
+
+- Added five D1 tables, planned indexes, generated migration, runtime initialization, and authenticated-user workspace partitioning.
+- Added the `intake-recovery-v1` pure policy with explicit rule IDs, threshold/cooldown/manual-review/ready/unsupported outcomes, and closed reminder mappings.
+- Added server routes for durable reads, staging, inspection, page decisions, approved application, reset, and inbound completion.
+- Added 16 passing tests: nine policy cases and seven Miniflare D1 integration cases covering isolation, cross-workspace access, stale/duplicate rejection, approval attribution, apply, reset, inbound idempotency, audit ordering, indexes, and query planning.
+- Rehearsed the complete local API flow and verified duplicate apply/inbound failures.
+- Discovered all four local WebMCP tools in the in-app browser and invoked read, stage, inspect, and apply. The ordinary page visibly reflected each result.
+- Used the page approval control and inbound control, confirmed duplicate failures in the activity timeline, and verified the 390px layout has no page-level horizontal overflow.
+- Live private deployment proof remains the gate for milestones 5, 8, and 10.
