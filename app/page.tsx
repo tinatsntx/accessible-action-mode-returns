@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ApiFailure, AuditEvent, RecoveryBatch, WorkspaceSnapshot } from '@/lib/contracts';
+import type { ApiFailure, AuditEvent, ClinicCapability, RecoveryBatch, WorkspaceSnapshot } from '@/lib/contracts';
 
 type ToolStatus = 'checking' | 'ready' | 'unsupported' | 'error';
 type Notice = { kind: 'success' | 'error'; message: string } | null;
@@ -114,7 +114,7 @@ export default function Home() {
             title: 'Get queue summary',
             description: 'Read the current synthetic Intake Rescue queue. Returns the queue revision, counts, exact missing administrative steps, and next policy-allowed actions. This is read-only and never contacts a patient.',
             inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-            annotations: { readOnlyHint: true, untrustedContentHint: false },
+            annotations: { readOnlyHint: true, untrustedContentHint: true },
             execute: async () => {
               const next = await apiRequest<WorkspaceSnapshot>('/api/workspace?audit=tool');
               acceptWorkspace(next);
@@ -137,7 +137,7 @@ export default function Home() {
               required: ['expectedQueueRevision'],
               additionalProperties: false,
             },
-            annotations: { readOnlyHint: false, untrustedContentHint: false },
+            annotations: { readOnlyHint: false, untrustedContentHint: true },
             execute: async (rawInput) => {
               const input = rawInput as { expectedQueueRevision: string; requestIds?: string[] };
               const scope = input.requestIds?.slice().sort().join('_') || 'all';
@@ -157,7 +157,7 @@ export default function Home() {
             title: 'Get recovery batch',
             description: 'Read one synthetic recovery batch, including proposed actions, blocked requests, policy rule IDs, previews, versions, and staff decision state.',
             inputSchema: { type: 'object', properties: { batchId: { type: 'string', description: 'The recovery batch ID returned by stage_recovery_plan.' } }, required: ['batchId'], additionalProperties: false },
-            annotations: { readOnlyHint: true, untrustedContentHint: false },
+            annotations: { readOnlyHint: true, untrustedContentHint: true },
             execute: async (rawInput) => {
               const input = rawInput as { batchId: string };
               const result = await apiRequest<{ batch: RecoveryBatch; workspace: WorkspaceSnapshot }>(`/api/recovery?batchId=${encodeURIComponent(input.batchId)}`);
@@ -181,7 +181,7 @@ export default function Home() {
               required: ['batchId', 'expectedBatchVersion'],
               additionalProperties: false,
             },
-            annotations: { readOnlyHint: false, untrustedContentHint: false },
+            annotations: { readOnlyHint: false, untrustedContentHint: true },
             execute: async (rawInput) => {
               const input = rawInput as { batchId: string; expectedBatchVersion: number };
               const result = await runToolCall(() => apiRequest<{ batch: RecoveryBatch; appliedActions: number; workspace: WorkspaceSnapshot }>('/api/recovery', {
@@ -258,17 +258,19 @@ export default function Home() {
     return <main className="state-screen"><div className="loading-mark loading-mark--error" aria-hidden="true">!</div><h1>The recovery workspace could not open</h1><p>{loadError ?? 'A signed-in workspace is required.'}</p><button className="button button--primary" onClick={() => location.reload()}>Try again</button></main>;
   }
 
+  const can = (capability: ClinicCapability) => workspace.viewer.capabilities.includes(capability);
+
   return (
     <main className="app-shell">
       <header className="topbar">
         <a className="brand" href="#queue" aria-label="Intake Rescue home"><span className="brand-mark" aria-hidden="true">IR</span><span><strong>Intake Rescue</strong><small>Synthetic recovery workspace</small></span></a>
-        <div className="topbar-actions"><span className="viewer-label">{workspace.viewer.displayName}</span><div className={`tool-pill tool-pill--${toolStatus}`}><span aria-hidden="true" />{toolStatus === 'ready' && '4 WebMCP tools ready'}{toolStatus === 'checking' && 'Registering site tools'}{toolStatus === 'unsupported' && 'Ordinary page mode'}{toolStatus === 'error' && 'Tool registration needs attention'}</div></div>
+        <div className="topbar-actions"><span className="viewer-label">{workspace.clinic.name} · {statusLabel(workspace.viewer.role)} · {workspace.viewer.displayName}</span><div className={`tool-pill tool-pill--${toolStatus}`}><span aria-hidden="true" />{toolStatus === 'ready' && '4 WebMCP tools ready'}{toolStatus === 'checking' && 'Registering site tools'}{toolStatus === 'unsupported' && 'Ordinary page mode'}{toolStatus === 'error' && 'Tool registration needs attention'}</div></div>
       </header>
 
       <section className="workspace" id="queue">
         <aside className="sidebar" aria-label="Workspace navigation">
           <div><p className="eyebrow">Workspace</p><nav><a className="nav-link nav-link--active" href="#queue"><span aria-hidden="true">◎</span> Recovery queue<b>{workspace.summary.stalledRequests}</b></a><a className="nav-link" href="#review"><span aria-hidden="true">◇</span> Review batch</a><a className="nav-link" href="#activity"><span aria-hidden="true">↗</span> Activity</a></nav></div>
-          <div className="scope-note"><span>Demo boundary</span><strong>Synthetic records only</strong><p>Applying a batch records a simulation. It never contacts a person or external system.</p></div>
+          <div className="scope-note"><span>Pilot boundary</span><strong>Synthetic records only</strong><p>Clinic role: {statusLabel(workspace.viewer.role)}. Applying a batch records a simulation. It never contacts a person or external system.</p></div>
         </aside>
 
         <div className="content">
@@ -285,7 +287,7 @@ export default function Home() {
 
           <section className="queue-card">
             <div className="section-heading"><div><p className="eyebrow">Durable D1 state</p><h2>Intake requests</h2></div><span>{workspace.summary.totalRequests} fictional records</span></div>
-            {workspace.requests.length === 0 ? <div className="empty-panel"><strong>No requests in this workspace</strong><p>Use reset to restore the synthetic demonstration.</p></div> : (
+            {workspace.requests.length === 0 ? <div className="empty-panel"><strong>No requests in this workspace</strong><p>{can('reset') ? 'Use reset to restore the synthetic demonstration.' : 'Ask a clinic owner to restore the synthetic demonstration.'}</p></div> : (
               <div className="table-wrap"><table><thead><tr><th>Request</th><th>Status</th><th>Waiting</th><th>Missing step</th><th>Last outreach</th><th>Next allowed action</th><th>History</th></tr></thead><tbody>
                 {workspace.requests.map((request) => {
                   const history = workspace.auditEvents.filter((event) => event.entityId === request.id);
@@ -300,7 +302,7 @@ export default function Home() {
             {!latestBatch ? <div className="empty-panel empty-panel--review"><div className="activity-icon" aria-hidden="true">◇</div><div><strong>No recovery batch staged</strong><p>Ask ChatGPT to get the queue summary, then stage a recovery plan using that queue revision.</p></div></div> : (
               <div className="batch-layout">
                 <div className="batch-summary"><p className="eyebrow">{latestBatch.id}</p><h3>{latestBatch.proposedCount} proposed · {latestBatch.blockedCount} blocked</h3><dl><div><dt>Policy</dt><dd>{latestBatch.policyVersion}</dd></div><div><dt>Batch version</dt><dd>{latestBatch.version}</dd></div><div><dt>Queue captured</dt><dd>{latestBatch.queueRevision}</dd></div><div><dt>Created</dt><dd>{formatDateTime(latestBatch.createdAt)}</dd></div></dl>
-                  {latestBatch.status === 'draft' && <div className="decision-panel"><label htmlFor="rejection-reason">Optional rejection reason</label><input id="rejection-reason" value={rejectionReason} maxLength={400} onChange={(event) => setRejectionReason(event.target.value)} placeholder="What should change?"/><div className="decision-actions"><button className="button button--primary" disabled={Boolean(busyAction) || latestBatch.proposedCount === 0} onClick={() => decideBatch('approve')}>{busyAction === `approve-${latestBatch.id}` ? 'Approving…' : 'Approve batch'}</button><button className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => decideBatch('reject')}>{busyAction === `reject-${latestBatch.id}` ? 'Rejecting…' : 'Reject'}</button></div><p>Only this ordinary page can record the staff decision. No approval WebMCP tool exists.</p></div>}
+                  {latestBatch.status === 'draft' && (can('decide') ? <div className="decision-panel"><label htmlFor="rejection-reason">Optional rejection reason</label><input id="rejection-reason" value={rejectionReason} maxLength={400} onChange={(event) => setRejectionReason(event.target.value)} placeholder="What should change?"/><div className="decision-actions"><button className="button button--primary" disabled={Boolean(busyAction) || latestBatch.proposedCount === 0} onClick={() => decideBatch('approve')}>{busyAction === `approve-${latestBatch.id}` ? 'Approving…' : 'Approve batch'}</button><button className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => decideBatch('reject')}>{busyAction === `reject-${latestBatch.id}` ? 'Rejecting…' : 'Reject'}</button></div><p>Only this ordinary page can record the staff decision. No approval WebMCP tool exists.</p></div> : <div className="decision-record"><strong>Read-only clinic role</strong><p>An owner or intake staff member must approve or reject this batch.</p></div>)}
                   {latestBatch.status !== 'draft' && <div className={`decision-record decision-record--${latestBatch.status}`}><strong>{statusLabel(latestBatch.status)}</strong><p>{latestBatch.status === 'approved' && `Approved by ${actorLabel(latestBatch.approvedBy!, workspace.viewer.actorId)}. Ask the agent to apply batch version ${latestBatch.version}.`}{latestBatch.status === 'rejected' && `Rejected by ${actorLabel(latestBatch.rejectedBy!, workspace.viewer.actorId)}${latestBatch.rejectionReason ? `: ${latestBatch.rejectionReason}` : '.'}`}{latestBatch.status === 'applied' && `Applied once at ${formatDateTime(latestBatch.appliedAt!)}. All recorded actions were simulated.`}</p></div>}
                 </div>
                 <ol className="action-list">{latestBatch.actions.map((action) => <li key={action.id} className={action.status === 'blocked' ? 'action-item action-item--blocked' : 'action-item'}><div className="action-state" aria-hidden="true">{action.status === 'blocked' ? '×' : action.status === 'applied' ? '✓' : '→'}</div><div><div className="action-heading"><strong>{action.requestId}</strong><code>{action.ruleId}</code><span>{statusLabel(action.status)}</span></div><p>{action.rationale}</p>{action.preview && <blockquote>{action.preview}</blockquote>}{action.blockedReason && <small>{action.blockedReason}</small>}</div></li>)}</ol>
@@ -310,7 +312,7 @@ export default function Home() {
 
           <section className="demo-card" aria-label="Synthetic demo controls">
             <div><p className="eyebrow">UI-only demonstration controls</p><h2>Complete the recovery story</h2><p>{inboundCandidate ? `A simulated recovery action exists for ${inboundCandidate.id}. Record its fictional intake completion to move it forward.` : completedInboundId ? `${completedInboundId} is ready for staff review. Replay the same event to prove duplicate rejection.` : 'Apply an approved batch first. Then a synthetic inbound completion becomes available here.'}</p></div>
-            <div className="demo-actions">{inboundCandidate && <button className="button button--primary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(inboundCandidate.id)}>{busyAction === `inbound-${inboundCandidate.id}` ? 'Recording…' : `Complete ${inboundCandidate.id}`}</button>}{!inboundCandidate && completedInboundId && <button className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(completedInboundId)}>Replay inbound event</button>}<button className="button button--quiet" disabled={Boolean(busyAction)} onClick={() => void runPageAction('reset', '/api/demo', { operation: 'reset', idempotencyKey: `reset_${workspace.queueRevision}` }, 'The isolated synthetic workspace was restored.')}>{busyAction === 'reset' ? 'Resetting…' : 'Reset demo'}</button></div>
+            <div className="demo-actions">{can('complete_inbound') && inboundCandidate && <button className="button button--primary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(inboundCandidate.id)}>{busyAction === `inbound-${inboundCandidate.id}` ? 'Recording…' : `Complete ${inboundCandidate.id}`}</button>}{can('complete_inbound') && !inboundCandidate && completedInboundId && <button className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(completedInboundId)}>Replay inbound event</button>}{can('reset') && <button className="button button--quiet" disabled={Boolean(busyAction)} onClick={() => void runPageAction('reset', '/api/demo', { operation: 'reset', idempotencyKey: `reset_${workspace.queueRevision}` }, 'The isolated synthetic workspace was restored.')}>{busyAction === 'reset' ? 'Resetting…' : 'Reset demo'}</button>}{!can('complete_inbound') && <span className="viewer-label">Read-only role</span>}</div>
           </section>
 
           <section className="activity-card" id="activity" aria-live="polite">

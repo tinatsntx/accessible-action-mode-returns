@@ -1,0 +1,1 @@
+CREATE INDEX `idx_inbound_events_retention` ON `inbound_events` (`workspace_id`,`created_at`);

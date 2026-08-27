@@ -47,8 +47,37 @@ export function optionalRequestIds(value: unknown) {
 }
 
 export async function jsonBody(request: Request) {
+  const contentType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') {
+    throw new WorkflowError(415, 'unsupported_media_type', 'The request must use application/json.');
+  }
+  const declaredLength = Number(request.headers.get('content-length') ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > 16_384) {
+    throw new WorkflowError(413, 'request_too_large', 'The JSON request body must be 16 KiB or smaller.');
+  }
   try {
-    return asObject(await request.json());
+    const reader = request.body?.getReader();
+    const decoder = new TextDecoder();
+    let byteLength = 0;
+    let text = '';
+    if (reader) {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          byteLength += value.byteLength;
+          if (byteLength > 16_384) {
+            await reader.cancel();
+            throw new WorkflowError(413, 'request_too_large', 'The JSON request body must be 16 KiB or smaller.');
+          }
+          text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+      } finally {
+        reader.releaseLock();
+      }
+    }
+    return asObject(JSON.parse(text) as unknown);
   } catch (error) {
     if (error instanceof WorkflowError) throw error;
     throw new WorkflowError(400, 'malformed_json', 'The request body must be valid JSON.');
@@ -58,7 +87,7 @@ export async function jsonBody(request: Request) {
 export function requirePageControl(request: Request) {
   const origin = request.headers.get('origin');
   const expectedOrigin = new URL(request.url).origin;
-  if (request.headers.get('x-intake-rescue-ui-action') !== 'page-control' || (origin && origin !== expectedOrigin)) {
+  if (request.headers.get('x-intake-rescue-ui-action') !== 'page-control' || origin !== expectedOrigin) {
     throw new WorkflowError(403, 'page_control_required', 'This operation is available only from the ordinary Intake Rescue page.');
   }
 }

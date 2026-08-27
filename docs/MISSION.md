@@ -37,6 +37,12 @@ For OpenAI Build Week, Intake Rescue will prove one complete WebMCP interaction:
 
 The demonstration uses only fictional clinics, synthetic requests, and simulated communications.
 
+## Current pilot-hardening proof
+
+The completed hackathon workflow is now being hardened as a private, synthetic-only clinic workspace. The current gate proves that authenticated users enter a server-selected clinic tenant with an explicit owner, intake-staff, or auditor role; unauthorized writes fail closed; event history follows a bounded retention rule; and operational failures can be correlated without logging request payloads or personal identifiers.
+
+This gate does not authorize a real clinic pilot. Backup restoration, privacy review, tenant administration, and operating procedures must be independently approved and proven before any scope change involving real data.
+
 ## Boundaries
 
 Intake Rescue does not:

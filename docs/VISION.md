@@ -48,7 +48,7 @@ These capabilities should be added only when they preserve the central operating
 
 ## Post-hackathon roadmap
 
-1. Pilot hardening: clinic tenancy, roles, retention, backup and recovery, observability, and formal security and privacy review.
+1. Pilot hardening: clinic tenancy, roles, retention, backup and recovery, observability, and formal security and privacy review. Phase 1 establishes these controls with synthetic data only; it is not authorization for a real-data pilot.
 2. Owner-approved integrations: practice-management adapters and draft-only communication providers behind explicit activation gates.
 3. Configurable, versioned policies; exception queues; intake-completion metrics; and workload reporting.
 4. Carefully validated expansion to other outpatient specialties with similar administrative abandonment.

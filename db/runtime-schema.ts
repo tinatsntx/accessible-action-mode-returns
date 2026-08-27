@@ -1,4 +1,32 @@
 export const runtimeSchemaStatements = [
+  `CREATE TABLE IF NOT EXISTS clinics (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    data_mode TEXT NOT NULL DEFAULT 'synthetic_only',
+    retention_days INTEGER NOT NULL DEFAULT 30,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS clinic_memberships (
+    clinic_id TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (clinic_id, actor_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_clinic_memberships_actor
+    ON clinic_memberships (actor_id, is_default, created_at)`,
+  `CREATE TABLE IF NOT EXISTS audit_sequences (
+    workspace_id TEXT PRIMARY KEY NOT NULL,
+    last_sequence INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS workflow_mutation_guards (
+    id TEXT PRIMARY KEY NOT NULL,
+    workspace_id TEXT NOT NULL,
+    passed INTEGER NOT NULL CHECK (passed = 1),
+    created_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS intake_requests (
     workspace_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -90,4 +118,6 @@ export const runtimeSchemaStatements = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_inbound_events_key
     ON inbound_events (workspace_id, event_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_inbound_events_retention
+    ON inbound_events (workspace_id, created_at)`,
 ] as const;

@@ -6,6 +6,8 @@ export type RecoveryActionType =
   | 'manual_staff_review';
 export type BatchStatus = 'draft' | 'approved' | 'rejected' | 'applied';
 export type ActionStatus = 'proposed' | 'blocked' | 'applied';
+export type ClinicRole = 'owner' | 'intake_staff' | 'auditor';
+export type ClinicCapability = 'read' | 'stage' | 'decide' | 'apply' | 'complete_inbound' | 'reset';
 
 export type Principal = {
   id: string;
@@ -96,7 +98,20 @@ export type QueueSummary = {
 };
 
 export type WorkspaceSnapshot = {
-  viewer: { actorId: string; displayName: string; email: string | null; localDevelopment: boolean };
+  clinic: {
+    id: string;
+    name: string;
+    dataMode: 'synthetic_only';
+    retentionDays: number;
+  };
+  viewer: {
+    actorId: string;
+    displayName: string;
+    email: string | null;
+    localDevelopment: boolean;
+    role: ClinicRole;
+    capabilities: ClinicCapability[];
+  };
   queueRevision: string;
   summary: QueueSummary;
   requests: IntakeRequest[];

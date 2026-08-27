@@ -8,6 +8,7 @@ import {
   stageRecoveryPlan,
 } from '@/lib/repository';
 import type { Principal } from '@/lib/contracts';
+import { createApiTelemetry, successResponse } from '@/lib/http';
 import {
   expectedVersion,
   idempotencyKey,
@@ -21,17 +22,19 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const telemetry = createApiTelemetry('/api/recovery', 'get_recovery_batch');
   try {
     const principal = getPrincipal(request);
     const batchId = requiredString(new URL(request.url).searchParams.get('batchId'), 'batchId', 80);
     const result = await inspectRecoveryBatch(principal, batchId);
-    return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+    return successResponse(result, telemetry);
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, telemetry);
   }
 }
 
 export async function POST(request: Request) {
+  const telemetry = createApiTelemetry('/api/recovery', 'recovery_request');
   let principal: Principal | null = null;
   let operation = 'recovery_request';
   let entityId: string | null = null;
@@ -39,7 +42,10 @@ export async function POST(request: Request) {
     principal = getPrincipal(request);
     const body = await jsonBody(request);
     operation = requiredString(body.operation, 'operation', 40);
-    entityId = typeof body.batchId === 'string' ? body.batchId : null;
+    telemetry.operation = operation;
+    entityId = typeof body.batchId === 'string' && /^[A-Za-z0-9:_-]{1,80}$/.test(body.batchId)
+      ? body.batchId
+      : null;
 
     if (operation === 'stage') {
       const result = await stageRecoveryPlan(principal, {
@@ -47,7 +53,7 @@ export async function POST(request: Request) {
         requestIds: optionalRequestIds(body.requestIds),
         idempotencyKey: idempotencyKey(body.idempotencyKey),
       });
-      return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+      return successResponse(result, telemetry);
     }
 
     if (operation === 'apply') {
@@ -56,7 +62,7 @@ export async function POST(request: Request) {
         expectedBatchVersion: expectedVersion(body.expectedBatchVersion, 'expectedBatchVersion'),
         idempotencyKey: idempotencyKey(body.idempotencyKey),
       });
-      return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+      return successResponse(result, telemetry);
     }
 
     if (operation === 'approve' || operation === 'reject') {
@@ -67,7 +73,7 @@ export async function POST(request: Request) {
         decision: operation,
         reason: optionalString(body.reason, 'reason', 400),
       });
-      return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+      return successResponse(result, telemetry);
     }
 
     throw new WorkflowError(400, 'unsupported_operation', `Unsupported recovery operation: ${operation}.`);
@@ -75,16 +81,21 @@ export async function POST(request: Request) {
     if (principal && error instanceof WorkflowError) {
       try {
         await recordRejectedOperation(principal, {
-          operation,
+          operation: ['stage', 'apply', 'approve', 'reject'].includes(operation) ? operation : 'unsupported',
           code: error.code,
-          message: error.message,
           entityId,
           toolName: operation === 'stage' ? 'stage_recovery_plan' : operation === 'apply' ? 'apply_approved_recovery_batch' : null,
         });
       } catch (auditError) {
-        console.error('Could not audit rejected recovery operation', auditError);
+        console.error(JSON.stringify({
+          event: 'intake_rescue_rejection_audit_failed',
+          requestId: telemetry.requestId,
+          route: telemetry.route,
+          operation,
+          errorName: auditError instanceof Error ? auditError.name : 'UnknownError',
+        }));
       }
     }
-    return errorResponse(error);
+    return errorResponse(error, telemetry);
   }
 }

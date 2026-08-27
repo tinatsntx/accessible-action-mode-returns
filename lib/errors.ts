@@ -1,5 +1,6 @@
 import { AuthenticationError } from './auth';
 import type { ApiFailure } from './contracts';
+import { apiResponseHeaders, logApiResult, type ApiTelemetry } from './http';
 
 export class WorkflowError extends Error {
   constructor(
@@ -12,7 +13,7 @@ export class WorkflowError extends Error {
   }
 }
 
-export function errorResponse(error: unknown) {
+export function errorResponse(error: unknown, telemetry: ApiTelemetry) {
   if (error instanceof WorkflowError || error instanceof AuthenticationError) {
     const body: ApiFailure = {
       error: {
@@ -21,12 +22,20 @@ export function errorResponse(error: unknown) {
         ...('details' in error && error.details ? { details: error.details } : {}),
       },
     };
-    return Response.json(body, { status: error.status });
+    logApiResult(telemetry, error.status, error.code);
+    return Response.json(body, { status: error.status, headers: apiResponseHeaders(telemetry.requestId) });
   }
 
-  console.error('Unhandled Intake Rescue error', error);
+  console.error(JSON.stringify({
+    event: 'intake_rescue_unhandled_error',
+    requestId: telemetry.requestId,
+    route: telemetry.route,
+    operation: telemetry.operation,
+    errorName: error instanceof Error ? error.name : 'UnknownError',
+  }));
+  logApiResult(telemetry, 500, 'internal_error');
   return Response.json(
     { error: { code: 'internal_error', message: 'The demo workflow could not complete this request.' } } satisfies ApiFailure,
-    { status: 500 },
+    { status: 500, headers: apiResponseHeaders(telemetry.requestId) },
   );
 }
