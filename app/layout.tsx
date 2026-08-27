@@ -13,9 +13,21 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://intake-rescue.tinatsntx.chatgpt.site'),
   title: 'Intake Rescue — Recovery workspace',
   description:
     'A human-controlled recovery queue for stalled behavioral-health intake requests, demonstrated with synthetic data.',
+  openGraph: {
+    title: 'Intake Rescue',
+    description: 'No request for care disappears unnoticed.',
+    images: [{ url: '/og.png', width: 1536, height: 1024, alt: 'Intake Rescue recovery queue' }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Intake Rescue',
+    description: 'No request for care disappears unnoticed.',
+    images: ['/og.png'],
+  },
 };
 
 export default function RootLayout({
