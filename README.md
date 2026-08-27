@@ -2,7 +2,7 @@
 
 Intake Rescue is a human-controlled recovery queue for stalled behavioral-health intake requests. It helps staff see what is missing, stage only policy-allowed administrative follow-up, approve or reject that work on the ordinary page, and keep an attributable record of every transition.
 
-**Current status:** the original read-only WebMCP gate is live and verified. The active build extends it into the complete synthetic recovery story while preserving deterministic policy and human approval.
+**Current status:** the complete synthetic recovery proof is live and verified on the private Site. All seven mission success criteria pass: ChatGPT and the ordinary page share durable D1 state, deterministic rules govern proposals, staff approves on the page, simulated actions apply once, and a synthetic inbound event completes the story.
 
 ## Demo flow
 
@@ -23,6 +23,8 @@ Every record is fictional. Applying a batch records simulated outreach only; it 
 - [Product requirements](docs/hackathon-build/prd.md)
 - [Technical specification](docs/hackathon-build/spec.md)
 - [Build checklist](docs/hackathon-build/checklist.md)
+- [Demo guide and three-minute story](docs/hackathon-build/DEMO.md)
+- [Verification record](docs/hackathon-build/VERIFICATION.md)
 
 These repository documents are the current source of truth. Decisions made in chat should be reflected here before they are treated as durable project direction.
 
@@ -45,4 +47,4 @@ Run `npm run build` before publishing.
 
 ## Completion criteria
 
-The build is complete only when all seven success criteria in [MISSION.md](docs/MISSION.md) pass on the deployed private Site, including stale and duplicate rejection, attributable page approval, shared page/agent state, and the final inbound transition.
+The synthetic hackathon build is complete: all seven success criteria in [MISSION.md](docs/MISSION.md) pass on the deployed private Site, including stale and duplicate rejection, attributable page approval, shared page/agent state, and the final inbound transition. Production integrations, real patient data, live outreach, public access, and Devpost submission remain outside this completed proof and require separate owner action.

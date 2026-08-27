@@ -23,12 +23,12 @@
 - [x] Milestone 2 — per-user D1 state
 - [x] Milestone 3 — policy rules
 - [x] Milestone 4 — server workflow
-- [ ] Milestone 5 — durable queue read
+- [x] Milestone 5 — durable queue read
 - [x] Milestone 6 — staging and inspection
 - [x] Milestone 7 — page approval
-- [ ] Milestone 8 — approved application
+- [x] Milestone 8 — approved application
 - [x] Milestone 9 — inbound outcome and timeline
-- [ ] Milestone 10 — hardening and submission handoff
+- [x] Milestone 10 — hardening and submission handoff
 
 ## 2026-08-27 — Local workflow proof
 
@@ -39,4 +39,18 @@
 - Rehearsed the complete local API flow and verified duplicate apply/inbound failures.
 - Discovered all four local WebMCP tools in the in-app browser and invoked read, stage, inspect, and apply. The ordinary page visibly reflected each result.
 - Used the page approval control and inbound control, confirmed duplicate failures in the activity timeline, and verified the 390px layout has no page-level horizontal overflow.
-- Live private deployment proof remains the gate for milestones 5, 8, and 10.
+- At that checkpoint, live private deployment proof remained the gate for milestones 5, 8, and 10; the next entry records its completion.
+
+## 2026-08-27 — Live mission-complete proof
+
+- Deployed the D1-backed recovery workspace to the owner-only Site and confirmed its custom access list still contains only the owner account.
+- Discovered exactly four WebMCP tools in ChatGPT's in-app browser: `get_queue_summary`, `stage_recovery_plan`, `get_recovery_batch`, and `apply_approved_recovery_batch`.
+- Ran the durable read, staged three policy-allowed actions and one blocked request, approved the draft on the ordinary page with current-user attribution, and applied the approved batch once.
+- Confirmed duplicate application fails as `duplicate_batch_application` and appears as a visible `workflow_rejected` timeline event.
+- Used the page-only synthetic inbound control to move `IR-1047` from **Stalled** to **Ready for staff review** and confirmed replay fails as `duplicate_inbound_event`.
+- Finished with queue revision `q1-6-10-3`: two stalled, two ready, two waiting, and twenty durable activity events in the clean screenshot rehearsal.
+- Verified the page at a 390px viewport with no page-level horizontal overflow; the queue table retains its own horizontal scroll region.
+- Hardened the deployable dependency graph to zero production audit findings. The full development audit has four moderate transitive findings in `drizzle-kit`'s legacy `esbuild` loader; npm offers only a breaking downgrade, so it was not forced into the validated toolchain.
+- Passed TypeScript, ESLint, the production build, nine policy tests, and seven D1 integration tests after the dependency updates.
+- Saved staged, approved, and recovered-state screenshots plus the demo and verification handoff documents.
+- The official Devpost draft remains intentionally uncreated: rules have not been acknowledged, and the live event reports closed. No submission write occurred.

@@ -24,13 +24,14 @@
   ],
   "rules_acknowledged": false,
   "learning": {
-    "status": "in-progress",
+    "status": "completed",
     "current_step": "build",
     "completed_steps": [
       "scope",
       "prd",
       "spec",
-      "checklist"
+      "checklist",
+      "build"
     ],
     "plan_file": "docs/hackathon-build/spec.md",
     "checklist_file": "docs/hackathon-build/checklist.md"
@@ -39,5 +40,5 @@
     "draft_file": "devpost-submission.md",
     "status": "not-started"
   },
-  "next_command": "build-project"
+  "next_command": "prepare-submission"
 }

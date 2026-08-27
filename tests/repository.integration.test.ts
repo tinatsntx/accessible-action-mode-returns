@@ -1,4 +1,4 @@
-import { Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Principal } from '../lib/contracts';
 
@@ -21,12 +21,14 @@ describe('D1 workflow integration', () => {
   let miniflare: Miniflare;
 
   beforeAll(async () => {
-    miniflare = new Miniflare({
-      modules: true,
-      script: 'export default { fetch() { return new Response("ok"); } }',
-      compatibilityDate: '2026-05-22',
-      d1Databases: { DB: 'intake-rescue-test-db' },
-    });
+    miniflare = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script: 'export default { fetch() { return new Response("ok"); } }',
+        compatibilityDate: '2026-05-22',
+        d1Databases: { DB: 'intake-rescue-test-db' },
+      }),
+    );
     testState.db = await miniflare.getD1Database('DB');
   });
 

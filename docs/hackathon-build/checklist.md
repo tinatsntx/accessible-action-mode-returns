@@ -35,7 +35,7 @@
   Acceptance: Missing identity, cross-workspace IDs, stale versions, duplicates, and unsupported transitions fail without partial writes.
   Verify: Run workflow/API tests and inspect prepared queries for workspace predicates.
 
-- [ ] **5. Move the durable queue read to D1**
+- [x] **5. Move the durable queue read to D1**
   Spec ref: `spec.md > WebMCP Contracts`
   What to build: Make `get_queue_summary` call the audited server read and update the ordinary page from the returned snapshot.
   Acceptance: The live tool returns the required shape, keeps its read-only annotation, persists an audit event, and visibly updates the page.
@@ -53,7 +53,7 @@
   Acceptance: No WebMCP approval tool exists; already-decided and stale decisions fail visibly.
   Verify: Approve once, attempt a second decision, and inspect the audit timeline.
 
-- [ ] **8. Apply only approved simulated actions**
+- [x] **8. Apply only approved simulated actions**
   Spec ref: `spec.md > Policy Engine`
   What to build: Register `apply_approved_recovery_batch`; revalidate approval, request versions, policy, and idempotency; record simulated actions atomically.
   Acceptance: Unapproved/stale/duplicate/disallowed calls fail; approved unchanged actions apply once and appear on the page.
@@ -65,7 +65,7 @@
   Acceptance: One unique inbound event moves a stalled request to ready for staff review; every relevant event is explainable and repeat events fail.
   Verify: Reset, run the full story, complete inbound once, repeat it, and inspect queue/history/timeline.
 
-- [ ] **10. Harden, deploy, and prepare Devpost handoff**
+- [x] **10. Harden, deploy, and prepare Devpost handoff**
   Spec ref: `spec.md > Demo And Submission Flow`
   What to build: Responsive/keyboard polish, tests/lint/build/migration/security scans, final private deployment, Git/Sites verification, screenshots, demo script, and submission notes.
   Acceptance: All seven mission success criteria pass live; repository and Site remain private; materials are ready for owner-led submission.
