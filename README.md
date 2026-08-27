@@ -2,7 +2,7 @@
 
 Intake Rescue is a human-controlled recovery queue for stalled behavioral-health intake requests. It helps staff see what is missing, stage only policy-allowed administrative follow-up, approve or reject that work on the ordinary page, and keep an attributable record of every transition.
 
-**Current status:** the complete synthetic recovery proof is live and verified on the private Site. The active post-hackathon gate is **Pilot Hardening Phase 1**: explicit clinic tenancy, server-derived staff roles, bounded event retention, request correlation, and documented recovery/security requirements while all data and actions remain synthetic.
+**Current status:** the complete synthetic recovery proof and **Pilot Hardening Phase 1** are live and verified on the private Site. The hardened synthetic workspace now has explicit clinic tenancy, server-derived staff roles, bounded event retention, request correlation, transactional race guards, and documented recovery/security requirements. Real data, real clinic onboarding, external integrations, and outbound communication remain outside scope.
 
 ## Demo flow
 
@@ -54,4 +54,4 @@ Run `npm run build` before publishing.
 
 ## Completion criteria
 
-The synthetic hackathon build is complete. Pilot Hardening Phase 1 is complete only when the role matrix and tenant isolation pass in D1, non-synthetic clinic mode fails closed, bounded event retention and request correlation are verified, the security review has no unresolved high or critical finding, and the exact private deployment preserves the four-tool WebMCP surface. Production integrations, real patient data, live outreach, public access, and Devpost submission remain outside scope and require separate owner action.
+The synthetic hackathon build and Pilot Hardening Phase 1 are complete. The role matrix and tenant isolation pass in D1, non-synthetic clinic mode fails closed, bounded event retention and request correlation are verified, the standard security review has no reportable findings, and the private deployment preserves the four-tool WebMCP surface. Production integrations, real patient data, live outreach, public access, and Devpost submission remain outside scope and require separate owner action.

@@ -34,6 +34,16 @@ The scan began before the remediation edits, so the generated workbench report r
 - Local HTML and API responses include the configured security headers.
 - The private edge rejects unauthenticated requests with and without a forged identity header.
 
+## Release verification
+
+Application commit `3dfc1ef87e5ad55f726bf4270edc7434f3c97030` was pushed to GitHub `main` and deployed as private Sites version 5 on 2026-08-27. After deployment:
+
+- The access policy remained owner-only with one owner, no groups, no editors, and no external visitors.
+- Unauthenticated `/api/workspace` requests returned `401`, including a request with a forged `oai-authenticated-user-id` header.
+- The in-app browser discovered exactly `get_queue_summary`, `stage_recovery_plan`, `get_recovery_batch`, and `apply_approved_recovery_batch`.
+- Calling `get_queue_summary` returned the durable queue revision, structured summary and requests, `generatedAt`, and `readOnly: true`.
+- The ordinary page immediately recorded that invocation as the newest `Agent read the recovery queue` activity event.
+
 The append-only `workflow_rejected` event created after an auditor attempts a write is intentional security logging, not workflow permission. It changes no request, batch, action, or inbound state and remains governed by per-clinic event retention.
 
 ## Remaining scope gates
