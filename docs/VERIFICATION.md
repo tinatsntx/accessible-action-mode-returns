@@ -9,13 +9,13 @@ This release is a private, synthetic returns-and-exchanges demonstration. It doe
 ## Source and deployment evidence
 
 - Implementation commit: `075fcff240545c88f41c33e2c0b11fa60ace0111` (`feat: build accessible returns workflow`).
-- GitHub repository: `tinatsntx/accessible-action-mode-returns`; visibility verified as `PRIVATE`; default branch `main`; remote `main` resolved to the implementation commit.
+- GitHub repository: `tinatsntx/accessible-action-mode-returns`; visibility verified as `PRIVATE`; default branch `main`; remote `main` was re-read after each publication and matched the then-current local commit.
 - Site project: `appgprj_6a919c82225881918367dbd316069230`.
-- Saved Site version 1: `appgprj_6a919c82225881918367dbd316069230~appgver_a952d45fcc248191add6ac1768f4aaad`, built from the implementation commit and a successful local Vinext archive.
-- Production deployment: `appgdep_6a91a02dea488191abe2ddea02ad51c1`, status `succeeded`.
+- Saved Site version 2: `appgprj_6a919c82225881918367dbd316069230~appgver_86bdc564c56c819194075f13a4ef56fc`, built from commit `c48455d9f2ffc3b88404b789c767f51ebd42f1de` and a successful local Vinext archive.
+- Production deployment: `appgdep_6a91a188b0348191a09b503b23c98a6f`, status `succeeded`.
 - Owner-only URL: <https://accessible-action-mode-returns.tinatsntx.chatgpt.site>.
 - Site access was re-read after deployment: current caller `owner`, custom access policy revision 1, one allowed owner account, no allowed groups, no editors, no external visitors, and external visitor invites disabled.
-- The deployed URL was opened in the Codex in-app browser and served the expected ChatGPT authentication gate. Completing the consent prompt would share the owner's basic profile with the private Site, so that browser step was not taken without separate action-time consent.
+- The deployed URL served the expected ChatGPT authentication gate. After the owner explicitly authorized the consent step, the Site loaded the authenticated synthetic workspace, identified the current shopper, and reported `5 agent tools ready`.
 - Historical source `Intake Rescue` remained clean at `3a2bdf7d59f3998eb3c90fedae5c3ef4ca10f4dc`; its source remote is retained for fetch provenance and push-disabled in this repository.
 
 ## Automated checks
@@ -43,6 +43,8 @@ The only npm remediation offered for the development-only audit findings is a fo
 - The hero journey proves `AAM-2048`: jacket refund `$74.00`; shoes exchange to size 9 for `$0.00`; coffee maker kept; free QR drop-off; total refund `$74.00`; additional amount `$0.00`; and a clearly staged, not-submitted plan.
 - Apply before page approval returns `APPROVAL_REQUIRED`. Page approval records attribution, time, and version. The first approved apply succeeds; repeated apply is visibly rejected and creates no second execution.
 - Rejected, expired, policy-changed, order-stale, item-stale, plan-stale, and content-tampered plans fail closed without partial business mutation.
+- The authenticated production walkthrough invoked all five registered tools. It staged plan `PLAN-A8244898`, visibly synchronized the not-submitted page review, blocked pre-approval apply with `APPROVAL_REQUIRED`, accepted the ordinary-page approval, and applied once at `2026-08-28T14:59:39.555Z`.
+- The successful production apply returned a `$74.00` pending refund, the `Stone · Size 9` exchange reservation, free QR drop-off, and order transition `order-v1` to `order-v2`. Reusing the same idempotency key returned `DUPLICATE_EXECUTION`; a final read showed the order still at `order-v2`, the jacket and shoes at `item-v2`, and the untouched coffee maker at `item-v1`.
 
 ## Database and isolation proof
 
