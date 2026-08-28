@@ -60,7 +60,7 @@ Current proof and environment details are recorded in [docs/VERIFICATION.md](doc
 - Integer-minor-unit money, captured order/item/policy/plan versions, expiring plans, ordinary-page approval attribution, atomic D1 apply, idempotency ledger, and ordered audit events.
 - Synthetic storefront only. No real shopper, payment, address, Shopify, refund, exchange-fulfillment, label-purchase, or merchant mutation.
 - WebMCP augments normal web accessibility; it does not replace it.
-- The original Intake Rescue repository and local checkout remain untouched. Historical migrations are retained only for safe upgrade compatibility.
+- The original Intake Rescue repository and local checkout remain untouched. Immutable migrations `0000`–`0003` remain for safe upgrade compatibility; a fresh database therefore contains empty legacy tables, but the returns runtime reads and writes only the `0004` domain and seeds no healthcare data.
 
 ## Project documents
 
