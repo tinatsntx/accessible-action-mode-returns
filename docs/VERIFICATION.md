@@ -1,5 +1,7 @@
 # Verification record
 
+This document is the synthetic baseline record. The separate read-only Shopify discovery, safety stop, and protected fallback are recorded in [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md); they do not constitute Shopify integration proof.
+
 Verified on 2026-08-28 with Node.js `v24.12.0` and npm `11.6.2`.
 
 ## Release scope

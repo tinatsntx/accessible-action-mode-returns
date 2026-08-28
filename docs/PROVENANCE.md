@@ -65,6 +65,10 @@ The new project must replace the domain-specific product:
 - Public demo branding is fictional unless permission is established.
 - No Keragon, Tebra, Thryve, or other third-party code or data is used.
 
+## Shopify discovery boundary
+
+On 2026-08-28, Codex performed minimum read-only discovery through the owner-connected Shopify MCP. The connected shop reported plan `Trial` and `shop.plan.partnerDevelopment = false`, so the development-store safety gate stopped all mutations and integration code. No fixture, runtime credential, adapter, or Shopify-backed workflow proof was created. Connector credentials were not exported or persisted. See [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md) and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).
+
 ## Honest submission statement
 
 Suggested wording:

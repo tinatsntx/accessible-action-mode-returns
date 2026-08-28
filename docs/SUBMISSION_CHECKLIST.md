@@ -1,5 +1,9 @@
 # WebMCP Challenge Submission Checklist
 
+## Current evidence status
+
+Synthetic proof and Shopify live proof are separate. The synthetic workflow is verified; Shopify proof remains at Level 0 because the connected Trial shop returned `partnerDevelopment = false`. Do not check any Shopify item by inference. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md). All public-release owner gates below remain unchecked.
+
 ## Official timing
 
 - Submission closes September 3, 2026 at 1:00 p.m. Pacific / 3:00 p.m. Central.

@@ -4,6 +4,10 @@
 
 Accessible Action Mode — Returns & Exchanges is a customer-account web experience that lets a shopper use a compatible browser agent to understand and prepare a complex return or exchange through structured page-provided WebMCP tools. The merchant website remains authoritative, and the shopper approves the exact plan on the ordinary page.
 
+## Current implementation status
+
+The verified implementation is the authenticated synthetic flow with simulated effects. A Shopify-backed development-store mode is planned, but it is not implemented or claimed: read-only discovery found `shop.plan.partnerDevelopment = false`, so the required safety gate stopped fixture creation, adapter work, and deployment. See [TEN_X_PLAN.md](TEN_X_PLAN.md) and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).
+
 ## Target user
 
 Primary:
@@ -167,3 +171,5 @@ Secondary:
 - Ordinary page works without agent.
 - Accessibility checks pass.
 - Public deployment, repository, video, and submission materials are complete.
+
+These are submission acceptance criteria, not a statement that the owner-gated public-release items are complete. Current release status is tracked in [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md).

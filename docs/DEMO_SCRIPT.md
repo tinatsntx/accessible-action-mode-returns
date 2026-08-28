@@ -2,6 +2,8 @@
 
 Target: 2:30–2:50. Never exceed 3:00.
 
+Scope: this script demonstrates an authenticated synthetic order and simulated merchant effects. It must not be narrated as a Shopify integration or a real refund, exchange fulfillment, return label, or merchant mutation. Shopify live proof is currently blocked by the development-store safety gate.
+
 ## 0:00–0:15 — Show the problem and the product working
 
 Open directly on the fictional authenticated order.
@@ -86,10 +88,10 @@ apply_approved_resolution
 Show success:
 
 ```text
-Return request created
-$74 refund pending
-Size 9 exchange reserved
-Free QR drop-off ready
+Simulated return recorded
+Simulated $74 refund pending
+Simulated size 9 exchange reservation
+Simulated free QR drop-off ready
 ```
 
 Narration:
@@ -102,7 +104,7 @@ Show:
 
 ```text
 DUPLICATE_EXECUTION
-No second return was created
+No second simulated effect was created
 ```
 
 ## 2:15–2:35 — Why WebMCP matters
@@ -135,3 +137,5 @@ Say what you need.
 Review one clear plan.
 Approve when ready.
 ```
+
+Keep an on-screen footer visible: `Synthetic merchant · Simulated effects · No real refund or fulfillment`.

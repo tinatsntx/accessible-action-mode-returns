@@ -1,5 +1,9 @@
 # Shopify Product Path
 
+## Current gate status
+
+**Gate A is blocked.** The connected shop reports plan `Trial` and `shop.plan.partnerDevelopment = false`. It is not an unambiguously safe development/test store. No Shopify write, live fixture, runtime integration, or Shopify-backed proof exists. The synthetic workflow remains the only verified path.
+
 ## Why Shopify is relevant
 
 Shopify provides a credible distribution path because merchants already have:
@@ -44,14 +48,17 @@ The challenge build may use a synthetic Shopify-compatible order so the full exp
 
 After the synthetic flow works:
 
-1. Create or use an authorized Shopify Partner development store.
-2. Enable customer accounts as required.
-3. Create a fulfilled test order.
-4. Use official APIs only.
-5. Begin with read-only order and eligibility.
-6. Keep protected-customer-data requirements in scope.
-7. Add return-request mutation only after owner authorization.
-8. Do not process refunds or final merchant financial operations during the challenge.
+1. Create or select a Shopify **Dev** store in the current Dev Dashboard.
+2. Reconnect and re-authorize the Shopify connector to that store.
+3. Re-run read-only discovery and require `shop.plan.partnerDevelopment === true`.
+4. Enable customer accounts as required.
+5. Create a fulfilled fictional test order using test-only payment.
+6. Use official APIs only and begin with read-only order and eligibility.
+7. Keep protected-customer-data requirements in scope.
+8. Add a request-only mutation only after its separate gate is met.
+9. Do not call `returnProcess` or perform refunds, payments, fulfillment release, inventory allocation, labels, or carrier operations.
+
+See [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md) and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md) for the live blocker record.
 
 ## Product architecture after the hackathon
 
@@ -68,7 +75,7 @@ Agent stages shopper's preferred plan
         ↓
 Shopper reviews and approves
         ↓
-App requests the return through official Shopify APIs
+A future authorized adapter requests the return through official Shopify APIs
         ↓
 Merchant processes physical return and financial outcome
 ```

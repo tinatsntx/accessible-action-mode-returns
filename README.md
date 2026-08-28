@@ -16,6 +16,12 @@ The deterministic order `AAM-2048` contains a blue field jacket, running shoes, 
 
 The normal interface remains usable when WebMCP is unavailable.
 
+## Shopify proof status
+
+Read-only Shopify MCP discovery found an empty Trial shop with `shop.plan.partnerDevelopment = false`. That fails the required development-store safety gate. No Shopify write, test fixture, adapter, runtime credential, product-code change, or Site deployment was performed. The verified product remains the synthetic authenticated workflow described above.
+
+See the [10x plan](docs/TEN_X_PLAN.md), [MCP discovery](docs/SHOPIFY_MCP_DISCOVERY.md), [blocked fixture record](docs/SHOPIFY_TEST_FIXTURE.md), and [10x verification](docs/TEN_X_VERIFICATION.md).
+
 ## WebMCP tools
 
 The page registers exactly five tools after its authenticated workspace loads:
@@ -51,7 +57,7 @@ npm run build
 
 Vitest covers authentication, request validation, deterministic policy, the five tool contracts, the complete historical-to-current D1 migration chain, workspace isolation, approval, stale and expiry guards, atomic exactly-once apply, reset, audit ordering, and indexes. Playwright invokes the actual registered execute closures and also checks the ordinary keyboard/reflow/reduced-motion/axe path.
 
-Current proof and environment details are recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+Current synthetic proof and environment details are recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). The separate Shopify discovery and blocker evidence is in [docs/TEN_X_VERIFICATION.md](docs/TEN_X_VERIFICATION.md); it is not Shopify integration proof.
 
 ## Architecture and boundaries
 
@@ -72,6 +78,14 @@ Current proof and environment details are recorded in [docs/VERIFICATION.md](doc
 - [Decision log](docs/DECISION_LOG.md)
 - [Owner gates](docs/OWNER_GATES.md)
 - [Shopify path](docs/SHOPIFY_PATH.md)
+- [Shopify 10x plan](docs/TEN_X_PLAN.md)
+- [Shopify MCP discovery](docs/SHOPIFY_MCP_DISCOVERY.md)
+- [Shopify MCP input schemas](docs/SHOPIFY_MCP_TOOL_SCHEMAS.md)
+- [Shopify fixture status](docs/SHOPIFY_TEST_FIXTURE.md)
+- [Shopify 10x verification](docs/TEN_X_VERIFICATION.md)
+- [Usability study plan](docs/USABILITY_STUDY_PLAN.md)
+- [Usability results template](docs/USABILITY_RESULTS_TEMPLATE.md)
+- [Public release audit](docs/PUBLIC_RELEASE_AUDIT.md)
 - [Submission checklist](docs/SUBMISSION_CHECKLIST.md)
 
 Repository visibility, site visibility, license selection, real Shopify credentials/effects, demo-video publication, and Devpost submission remain separate owner-gated actions.

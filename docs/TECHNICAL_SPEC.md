@@ -245,16 +245,18 @@ The WebMCP tools and ordinary buttons call the same server services.
 
 ## Synthetic mode
 
-The public challenge build uses deterministic synthetic data and simulated effects.
+The current challenge build uses deterministic synthetic data and simulated effects.
 
 A future Shopify development-store mode may use:
 
 - Customer Account API for authenticated order and return eligibility.
 - Official return-request capabilities.
 - Admin GraphQL API only with authorized app credentials and required scopes.
-- Current return-processing APIs rather than deprecated refund mutations.
+- A request-only challenge proof that explicitly excludes `returnProcess`, refunds, payments, fulfillment release, and carrier operations. Any post-challenge processing design must use then-current official APIs under a separate owner and production-safety review.
 
 Real integration must remain isolated behind an explicit environment and owner gate.
+
+The `shopify-live-proof` branch currently contains no Shopify adapter or external-effect code. Read-only discovery found a Trial shop with `partnerDevelopment = false`, so development-store Gate A stopped work before product-code changes. The proposed adapter boundary and exact resume condition are documented in [TEN_X_PLAN.md](TEN_X_PLAN.md), [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md), and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).
 
 ## Error model
 

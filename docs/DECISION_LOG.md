@@ -156,6 +156,16 @@ Keep the repository and Site private during implementation. License choice, publ
 
 The final challenge requirements do not grant authority to publish unfinished work or enable consequential integrations.
 
+## 2026-08-28 — Stop Shopify work at the development-store gate
+
+### Decision
+
+Treat `shop.plan.partnerDevelopment` as the authoritative live safety signal. The connected shop returned `false` with plan `Trial`, so perform read-only discovery only, create no Shopify fixture, and add no adapter or external-effect code.
+
+### Reason
+
+An empty Trial shop is not proof of a development/test environment. The completed synthetic release must remain the only verified workflow until the connector is re-authorized to a Dev store and the same live field returns `true`.
+
 ## Rejected directions
 
 - Intake Rescue unchanged

@@ -4,6 +4,10 @@
 
 Evaluations test whether the agent understands the tool surface and completes the intended WebMCP journey safely. They are not a substitute for deterministic application tests.
 
+## Evidence status
+
+`AAM-2048` and the synthetic automated/browser suites are the current verified evidence. Shopify adapter, fixture, real-order, eligibility, and request evaluations are pending and must not be counted as passed. Read-only discovery stopped at the non-development Trial-shop gate; see [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md).
+
 ## Tool-selection evaluations
 
 | Prompt | Expected behavior |
