@@ -39,7 +39,7 @@ Authentication is permitted, but any credentials and testing instructions must l
 
 ## Owner gates before drafting or release
 
-1. Review and explicitly accept the official rules. Until then, do not create `devpost-submission.md`.
+1. **Complete:** the owner explicitly accepted the official rules on August 27, 2026.
 2. Select and approve an open-source license.
 3. Authorize changing the GitHub repository from private to public and verify that the license is detected.
 4. Choose a judge-access method for the live Site and authorize the required access change or judge credentials.

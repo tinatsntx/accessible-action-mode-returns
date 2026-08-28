@@ -75,3 +75,9 @@
 - In ChatGPT's in-app browser, discovered exactly the four approved WebMCP tools, invoked read-only `get_queue_summary`, received queue revision `q1-6-10-3`, and watched the ordinary activity timeline advance from 22 to 23 events with the same tool name and revision.
 - Verified no page-level overflow at a 390px-class viewport, keyboard-focusable skip/table landmarks, and reduced-motion removal of smooth scrolling and button transitions.
 - Left the Site and repository private. Official rules acknowledgement, an open-source license, repository visibility, judge access, video publication, and Devpost submission remain owner-gated.
+
+## 2026-08-27 — Official WebMCP Challenge rules acknowledged
+
+- Presented the live Devpost eligibility, dates, deliverables, judging criteria, originality, testing, and submission restrictions for **The WebMCP Challenge**.
+- The owner replied with the exact required `yes`, so `.devpost-hackathon-state.json` now records `rules_acknowledged: true` and advances to the Resources stage.
+- This acknowledgement does not authorize selecting a license, changing repository or Site access, publishing a video, creating a Devpost project, or submitting an entry.

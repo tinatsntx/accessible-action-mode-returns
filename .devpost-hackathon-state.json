@@ -18,11 +18,12 @@
     "ai_usage": "ChatGPT invokes explicit WebMCP tools; deterministic policy governs all proposed and simulated actions.",
     "codex_usage": "Codex maintains the durable specification, implementation, tests, and private deployment from the repository."
   },
-  "current_stage": "review-hackathon-rules",
+  "current_stage": "resources",
   "completed_stages": [
-    "start-hackathon"
+    "start-hackathon",
+    "review"
   ],
-  "rules_acknowledged": false,
+  "rules_acknowledged": true,
   "learning": {
     "status": "completed",
     "current_step": "build",
@@ -40,5 +41,5 @@
     "draft_file": "devpost-submission.md",
     "status": "not-started"
   },
-  "next_command": "review-hackathon-rules"
+  "next_command": "resources"
 }
