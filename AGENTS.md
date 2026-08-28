@@ -1,19 +1,111 @@
-# Intake Rescue repository instructions
+# AGENTS.md
 
-Treat the repository documents as the durable source of truth for this project.
+## Purpose
 
-Before making product or implementation decisions, read:
+This file governs all coding-agent work on **Accessible Action Mode — Returns & Exchanges**.
 
-1. `README.md` for the current project entrance and active technical gate.
-2. `docs/MISSION.md` for purpose, users, boundaries, and success evidence.
-3. `docs/VISION.md` for long-term direction and invariant human-control rules.
+## Source-of-truth order
 
-Chat records discussion and decisions; GitHub stores the current truth. When a decision changes project direction, update the relevant repository document in the same change.
+Before making a product or implementation decision, read:
 
-The owner expanded the active gate on 2026-08-27 to the complete synthetic recovery demonstration described in `docs/hackathon-build/`. The approved WebMCP surface is limited to `get_queue_summary`, `stage_recovery_plan`, `get_recovery_batch`, and `apply_approved_recovery_batch`. Approval, rejection, reset, and synthetic inbound completion remain ordinary-page controls only.
+1. `README.md`
+2. `docs/MISSION.md`
+3. `docs/VISION.md`
+4. `docs/PROJECT_CONTRACT.md`
+5. `docs/PRD.md`
+6. `docs/TOOL_CONTRACTS.md`
+7. `docs/TECHNICAL_SPEC.md`
+8. `docs/IMPLEMENTATION_PLAN.md`
+9. `docs/ACCESSIBILITY_AND_SAFETY.md`
+10. `docs/EVALUATION_PLAN.md`
+11. `docs/PROVENANCE.md`
+12. `docs/DECISION_LOG.md`
 
-After completing that proof, the owner authorized Pilot Hardening Phase 1. Its current source of truth is `docs/pilot-hardening/`. Keep clinic selection and roles server-derived, keep auditor access read-only, and fail closed for any clinic data mode other than `synthetic_only`. This phase does not authorize real-data onboarding, membership administration, external integrations, or outbound communication.
+When chat and repository documents conflict, stop and ask the owner which should govern. Once resolved, update the repository document before treating the decision as durable.
 
-After Phase 1, the owner authorized Phase 2 synthetic operational readiness and WebMCP Challenge preparation. Its source of truth is `docs/phase-2/`. Phase 2 may prove local isolated backup/restore, recovery and incident procedures, accessibility, failure behavior, repeatable demo evidence, and submission readiness for the current OpenAI WebMCP Challenge on Devpost. It does not authorize access to or export of the hosted D1 database, acceptance of official rules on the owner's behalf, a Devpost submission, a repository or Site access change, real data, or any new WebMCP tool.
+## Operating principle
 
-Do not add production integrations, real patient data, real outbound actions, clinical inference, or a public-access change without another explicit scope change from the owner.
+> **The agent understands. The merchant site decides what is allowed. The shopper approves.**
+
+## Non-negotiable boundaries
+
+- Never modify, delete, rename, repoint, or push to the existing Intake Rescue repository or local folder.
+- Use only fictional storefronts, synthetic shoppers, and synthetic orders in the public hackathon build.
+- Do not process a real return, exchange, refund, payment, shipping label, or merchant order without explicit owner authorization.
+- Do not add a WebMCP tool that approves or rejects a plan.
+- Approval and rejection are ordinary-page actions attributable to the authenticated user.
+- Do not add more than the five approved WebMCP tools without an explicit scope change.
+- Use `document.modelContext.registerTool(...)`, not deprecated API names.
+- Target ChatGPT's in-app browser first and Chrome 149+ with WebMCP enabled second.
+- Keep the normal page understandable and operable when WebMCP is unavailable.
+- Do not treat `readOnlyHint` as authorization.
+- Do not mark a mutating tool read-only.
+- Revalidate policy, order version, plan version, approval, expiry, and idempotency before applying a mutation.
+- Reject stale, duplicate, expired, unauthorized, or already-decided operations atomically.
+- Never expose full payment credentials, addresses, or unnecessary personal information to a tool result.
+- Do not use disability as a marketing claim unsupported by testing.
+- WebMCP supplements conventional accessibility; it never replaces keyboard, screen-reader, zoom, focus, contrast, and plain-language requirements.
+- Do not use third-party trademarks or copyrighted media in the public demo without permission.
+- Do not create a pull request unless the owner asks for one. Prefer scoped direct commits to `main`.
+- Do not make the repository, site, video, or Devpost submission public without the corresponding owner gate.
+- Do not choose an open-source license for the owner unless explicitly authorized.
+
+## Approved tool surface
+
+1. `get_order` — read-only
+2. `get_return_exchange_options` — read-only
+3. `stage_resolution_plan` — creates a draft only
+4. `get_resolution_plan` — read-only
+5. `apply_approved_resolution` — applies an already approved, unchanged plan exactly once
+
+UI-only actions:
+
+- Approve plan
+- Reject plan
+- Reset synthetic demo
+- Trigger synthetic state-change scenarios used for testing
+- Any future real credential connection
+
+## Engineering priorities
+
+Prioritize, in order:
+
+1. Correct WebMCP discovery and tool selection.
+2. One complete end-to-end shopper journey.
+3. Shared page and agent state.
+4. Deterministic policy and financial calculations.
+5. Human approval and exact plan review.
+6. Stale-state and duplicate protection.
+7. Accessibility of the ordinary interface.
+8. Reproducible evaluations.
+9. Deployment and submission reliability.
+10. Documentation.
+
+Do not spend time on generic frameworks, merchant dashboards, analytics, multiple storefronts, branding animation, or broad platform abstractions before the core journey passes.
+
+## Required verification before every release
+
+- Type checking
+- Linting
+- Unit tests
+- Integration tests
+- Production build
+- WebMCP tool discovery
+- Tool descriptions and schemas inspected in DevTools
+- End-to-end agent journey in ChatGPT's in-app browser
+- Ordinary-browser fallback
+- Keyboard-only operation
+- 200% zoom
+- Reduced motion
+- No duplicate execution
+- Stale plan rejection
+- No external side effects in synthetic mode
+- Secret and sensitive-data scan
+
+## Commit discipline
+
+- Make a pivot-baseline commit before domain conversion.
+- Keep commits small and named for observable behavior.
+- Record major decisions in `docs/DECISION_LOG.md`.
+- Record verification evidence in a durable repository document.
+- Never rewrite or force-push shared history without explicit permission.

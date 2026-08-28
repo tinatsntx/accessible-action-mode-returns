@@ -1,75 +1,80 @@
-# Intake Rescue
+# Accessible Action Mode — Returns & Exchanges
 
-Intake Rescue is a human-controlled recovery queue for stalled behavioral-health intake requests. It helps staff see what is missing, stage only policy-allowed administrative follow-up, approve or reject that work on the ordinary page, and keep an attributable record of every transition.
+**Say what you need. Review one clear plan. Approve when ready.**
 
-**Current status:** the complete synthetic recovery proof and **Pilot Hardening Phase 1** are live and verified on the private Site. **Phase 2 synthetic operational readiness and WebMCP Challenge preparation** are now active: isolated logical backup/restore proof, recovery and incident runbooks, accessibility/failure-state validation, repeatable demo evidence, and an owner-gated submission handoff. Real data, real clinic onboarding, external integrations, outbound communication, public access, and new WebMCP tools remain outside scope.
+Accessible Action Mode turns a complicated authenticated return flow into a small set of explicit WebMCP actions. A shopper can describe the outcome they want in plain language; the merchant website remains authoritative about eligibility, deadlines, inventory, fees, refund methods, and order state; the shopper reviews one accessible plan before anything is submitted.
 
-## Demo flow
+## Core product statement
 
-1. Open the private Site in ChatGPT's in-app browser.
-2. Ask the agent to run `get_queue_summary`.
-3. Ask it to run `stage_recovery_plan` for the current queue revision.
-4. Inspect the draft on the ordinary page and approve or reject it there.
-5. Ask the agent to run `apply_approved_recovery_batch`.
-6. Use the page's synthetic inbound control and watch one request move from **Stalled** to **Ready for staff review**.
+> Return or exchange items without fighting through a complicated form.
 
-Every record is fictional. Applying a batch records simulated outreach only; it never sends a message or changes a production system.
+## Product principle
+
+> **The agent understands. The merchant site decides what is allowed. The shopper approves.**
+
+## Hackathon proof
+
+The OpenAI WebMCP Challenge build demonstrates one complete authenticated workflow:
+
+1. Read one fictional order with three delivered items.
+2. Retrieve authoritative item-level return and exchange options.
+3. Stage a conditional multi-item resolution plan.
+4. Show the exact refund, exchange, fees, deadline, and drop-off method on the ordinary page.
+5. Require shopper approval on the page.
+6. Revalidate the order and apply the approved unchanged plan exactly once.
+7. Reject duplicate or stale execution visibly.
+
+The ordinary interface remains fully usable without an agent.
+
+## Demo request
+
+> Return the blue jacket. Exchange the running shoes for size 9 only if there is no additional cost; otherwise refund them. Keep the coffee maker. Use a free drop-off option. Do not submit anything until I approve it.
+
+## Planned WebMCP tools
+
+1. `get_order`
+2. `get_return_exchange_options`
+3. `stage_resolution_plan`
+4. `get_resolution_plan`
+5. `apply_approved_resolution`
+
+There is deliberately **no approval WebMCP tool**. Approval and rejection occur only on the authenticated ordinary webpage.
 
 ## Start here
 
 - [Mission](docs/MISSION.md)
 - [Vision](docs/VISION.md)
-- [Hackathon scope](docs/hackathon-build/scope.md)
-- [Product requirements](docs/hackathon-build/prd.md)
-- [Technical specification](docs/hackathon-build/spec.md)
-- [Build checklist](docs/hackathon-build/checklist.md)
-- [Demo guide and three-minute story](docs/hackathon-build/DEMO.md)
-- [Verification record](docs/hackathon-build/VERIFICATION.md)
-- [Pilot Hardening scope](docs/pilot-hardening/SCOPE.md)
-- [Security and privacy model](docs/pilot-hardening/SECURITY-PRIVACY.md)
-- [Pilot Hardening security review](docs/pilot-hardening/SECURITY-REVIEW.md)
-- [Operations and recovery requirements](docs/pilot-hardening/OPERATIONS.md)
-- [Phase 2 scope](docs/phase-2/SCOPE.md)
-- [Backup and restore drill](docs/phase-2/BACKUP-RESTORE.md)
-- [Incident response runbook](docs/phase-2/INCIDENT-RUNBOOK.md)
-- [Rollback runbook](docs/phase-2/ROLLBACK.md)
-- [Demo rehearsal](docs/phase-2/DEMO-REHEARSAL.md)
-- [Accessibility and failure-state checks](docs/phase-2/ACCESSIBILITY.md)
-- [WebMCP Challenge readiness](docs/phase-2/CHALLENGE-READINESS.md)
-- [Phase 2 verification](docs/phase-2/VERIFICATION.md)
-- [Complete LLM thread handoff](docs/LLM-HANDOFF-2026-08-27.md)
+- [Project contract](docs/PROJECT_CONTRACT.md)
+- [Product requirements](docs/PRD.md)
+- [Tool contracts](docs/TOOL_CONTRACTS.md)
+- [Technical specification](docs/TECHNICAL_SPEC.md)
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Accessibility and safety](docs/ACCESSIBILITY_AND_SAFETY.md)
+- [Evaluation plan](docs/EVALUATION_PLAN.md)
+- [Shopify path](docs/SHOPIFY_PATH.md)
+- [Demo plan](docs/DEMO_SCRIPT.md)
+- [Provenance](docs/PROVENANCE.md)
+- [Decision log](docs/DECISION_LOG.md)
+- [Owner gates](docs/OWNER_GATES.md)
+- [Submission checklist](docs/SUBMISSION_CHECKLIST.md)
+- [Codex kickoff prompt](CODEX_KICKOFF_PROMPT.md)
 
-These repository documents are the current source of truth. Decisions made in chat should be reflected here before they are treated as durable project direction.
+## Hard boundaries
 
-## Local development
+- No real shopper data in the public hackathon build.
+- No real refunds, exchange fulfillment, payment capture, shipping-label purchase, or merchant mutation without explicit owner authorization.
+- No agent approval tool.
+- No claim that WebMCP replaces normal web accessibility.
+- No claim of proven disability impact until tested with real users.
+- No hidden or ambiguous mutation tools.
+- No new product surfaces unless they improve the single return-and-exchange journey.
+- Do not modify or delete the existing Intake Rescue repository or local folder.
 
-```bash
-npm install
-npm run dev
-```
+## Current source basis
 
-Run `npm run build` before publishing.
+This direction comes from the million-user WebMCP research and the decision to combine:
 
-Run `npm run backup:drill` to create a local, ignored synthetic backup plus its restore report under `outputs/`. The drill never connects to the hosted Site or its D1 database.
+- **Accessible Action Mode** as the long-term interaction model.
+- **Returns and exchanges** as the first concrete, commercially deployable workflow.
 
-## How AI and Codex are used
-
-- ChatGPT invokes four explicit page-registered WebMCP tools; it reads structured results and never supplies policy decisions or staff approval.
-- Deterministic application code decides every allowed, blocked, stale, duplicate, and ready transition.
-- Codex translated the durable mission into the repository architecture, D1 migrations, tests, private deployments, security remediations, recovery proof, and live browser verification.
-- GPT-5.6 and Codex were used to implement, challenge, test, and document the workflow. The resulting application—not model prose—remains the authority for state and policy.
-
-## Architecture
-
-- Vinext/React renders the ordinary staff workspace and registers the four WebMCP tools.
-- Server routes read the authenticated ChatGPT user only from trusted Sites headers.
-- Server-derived clinic membership maps that identity to a D1 tenant and one of three roles: owner, intake staff, or read-only auditor.
-- Sites D1 stores isolated synthetic clinic workspaces, batches, actions, inbound events, and audit history under the clinic ID.
-- Versioned deterministic policy functions decide what may be staged and applied; approval and apply both reject drafts from an older policy version.
-- Atomic mutation guards prevent stale compare-and-swap operations from committing derived actions or success events, and an atomic per-clinic counter orders audit events.
-- Each synthetic clinic is capped at 64 retained recovery batches; ordinary snapshots read actions only for the eight visible batches.
-- The Site and GitHub repository remain private unless the owner explicitly changes access.
-
-## Completion criteria
-
-The synthetic hackathon build and Pilot Hardening Phase 1 are complete. Phase 2 completes only when the isolated serialized restore matches the source exactly, corruption is detected, recovery and incident procedures are documented, accessibility and responsive checks pass, and the exact private deployment again preserves the four-tool WebMCP surface. The active target is OpenAI's **The WebMCP Challenge** on Devpost, with submissions open until September 3, 2026 at 1:00 p.m. Pacific Time. The project was created during the submission period; its first commit is dated August 26, 2026. A Devpost draft, public repository with a visible open-source license, judge-accessible live app, public YouTube demo, and final submission remain explicit owner gates. Production integrations, real patient data, and live outreach remain outside scope.
+Official technical references are listed in the project documents.

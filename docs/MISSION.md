@@ -1,75 +1,76 @@
-# Intake Rescue — Mission
+# Mission
 
 ## Mission statement
 
-Help behavioral-health intake teams keep new-patient requests from disappearing in administrative gaps by identifying stalled requests, showing exactly what is missing, preparing the appropriate next action, and keeping staff in control of every state-changing step.
+Make authenticated online returns and exchanges easier to complete by letting shoppers describe the outcome they want in plain language, while the merchant website provides the authoritative options and the shopper remains in control of every consequential action.
 
 ## Who we serve
 
-Intake Rescue is designed first for intake coordinators, front-desk staff, office managers, and practice owners at small outpatient behavioral-health clinics.
+The first users are online shoppers who find multi-step return interfaces difficult, including people dealing with:
+
+- Visual complexity
+- Fine-motor interaction burdens
+- Cognitive load
+- Reading or language complexity
+- Multiple items requiring different outcomes
+- Confusing merchant-specific fees, deadlines, and exchange rules
+
+The product is not limited to people with a diagnosed disability, and the public build does not claim validated disability outcomes.
 
 ## The problem
 
-A person can take the difficult step of requesting care and still become lost before the appointment because registration, consent, insurance, scheduling, and follow-up are split across records and systems. Staff must inspect requests one at a time, reconstruct what happened, avoid duplicate outreach, and decide what needs a human response.
+A return can require a shopper to open an order, inspect item eligibility, compare refund and exchange choices, check replacement inventory, understand fees, select a drop-off method, verify the refund destination, and review a final submission.
 
-## What Intake Rescue does
+These operations already exist on many merchant sites, but they are expressed through page-specific widgets. A browser agent must otherwise infer meaning from labels and click through the interface. The merchant's rules and current order state remain authoritative, so the safest solution is for the active website to expose explicit WebMCP tools.
 
-Intake Rescue gives staff one recovery queue for incomplete new-patient requests. A WebMCP-capable agent can:
+## What the product does
 
-- Find requests stalled beyond a defined threshold.
-- Read the structured administrative state of multiple requests.
-- Identify the exact incomplete step for each request.
-- Detect prior outreach and prevent duplicate actions.
-- Stage an appropriate administrative follow-up.
-- Escalate requests that require direct human attention.
-- Wait for explicit staff approval before applying any outbound action.
-- Record every read, proposal, approval, rejection, and state transition.
+Accessible Action Mode enables a shopper and browser agent to collaborate on the active merchant page:
+
+- Read the authenticated order.
+- Retrieve current item-level return and exchange options.
+- Interpret a conditional natural-language request.
+- Stage one coherent resolution plan.
+- Show the exact effects in a plain-language page review.
+- Require explicit shopper approval.
+- Revalidate the order and plan.
+- Apply the approved unchanged resolution exactly once.
+- Record a visible action history.
 
 ## Product principle
 
-> **The agent organizes. Deterministic rules govern. Staff decides.**
+> **The agent understands. The merchant site decides what is allowed. The shopper approves.**
 
-## Hackathon proof
+## Hackathon mission
 
-For OpenAI's The WebMCP Challenge on Devpost, Intake Rescue proves one complete WebMCP interaction:
+For the OpenAI WebMCP Challenge, prove one undeniable interaction:
 
-> One staff member uses an agent to turn a queue of stalled new-patient requests into a classified, staged, human-approved recovery plan without opening and interpreting every record manually.
-
-The demonstration uses only fictional clinics, synthetic requests, and simulated communications.
-
-## Current pilot-hardening proof
-
-The completed hackathon workflow is now being hardened as a private, synthetic-only clinic workspace. The current gate proves that authenticated users enter a server-selected clinic tenant with an explicit owner, intake-staff, or auditor role; unauthorized writes fail closed; event history follows a bounded retention rule; and operational failures can be correlated without logging request payloads or personal identifiers.
-
-This gate does not authorize a real clinic pilot. Backup restoration, privacy review, tenant administration, and operating procedures must be independently approved and proven before any scope change involving real data.
-
-## Current synthetic operational-readiness proof
-
-Phase 2 proves that the complete synthetic workspace can be serialized and restored into an isolated local D1 database with exact integrity checks, that corruption is detected, and that owner-operated incident and rollback procedures are explicit. It also verifies keyboard, responsive, unsupported-WebMCP, loading, and error behavior without changing the four-tool surface or introducing real data.
-
-The local drill is not a hosted D1 backup and establishes no production recovery point or recovery time objective. Challenge preparation may assemble evidence and judge instructions, but rules acknowledgement, public access, licensing, video publication, and submission remain owner decisions.
+> A shopper describes a complex three-item return and exchange outcome once; the browser agent uses page-provided WebMCP tools to produce one authoritative, accessible plan; nothing is submitted until the shopper approves it; stale or duplicate execution is rejected.
 
 ## Boundaries
 
-Intake Rescue does not:
+The hackathon build does not:
 
-- Diagnose, screen, or clinically triage patients.
-- Interpret symptoms or determine psychiatric urgency.
-- Recommend treatment or medication.
-- Contact a patient without explicit staff approval.
-- Process real patient data in the public demonstration.
-- Integrate with Tebra, payments, SMS, email, or another production system during the hackathon.
-- Claim that a prepared follow-up has recovered a patient.
-- Replace an electronic medical record or practice-management system.
+- Replace a merchant's return policy.
+- Let the agent invent eligibility, fees, inventory, or refund amounts.
+- Let the agent approve its own plan.
+- Perform real refunds, payments, or shipping operations.
+- Claim that WebMCP makes an inaccessible site compliant.
+- Claim proven benefits for disabled users without real testing.
+- Require an agent for ordinary use.
+- Build a full storefront, checkout, or merchant administration system.
 
-## Evidence of success
+## Mission success criteria
 
-The hackathon build succeeds when it can reliably demonstrate that:
+The mission is complete when:
 
-1. The agent selects the correct WebMCP tools.
-2. Read-only inspection is separated from state-changing actions.
-3. Every proposed action is allowed by deterministic workflow rules.
-4. Duplicate and stale actions are rejected.
-5. Staff approval is required before a recovery batch is applied.
-6. The normal web interface and the agent share the same visible state.
-7. A synthetic inbound completion moves one request from **Stalled** to **Ready for staff review**.
+1. ChatGPT discovers the five intended tools from the live page.
+2. The agent selects the correct read and staging tools for the demo request.
+3. The page and agent use the same order and plan state.
+4. The staged plan displays item-level outcomes, costs, deadlines, and method.
+5. The agent cannot approve the plan.
+6. Apply fails before page approval.
+7. An approved unchanged plan applies exactly once.
+8. A duplicate apply is rejected.
+9. A stale order or plan is rejected.
+10. The full ordinary-page flow remains keyboard- and screen-reader-friendly.

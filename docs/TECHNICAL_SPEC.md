@@ -1,0 +1,291 @@
+# Technical Specification
+
+## Architecture goal
+
+Reuse the proven Intake Rescue infrastructure without preserving its healthcare domain model.
+
+```text
+ChatGPT browser agent
+        ↓ WebMCP
+Page-registered tools
+        ↓
+Server workflow services
+        ↓
+Deterministic order / policy / proposal logic
+        ↓
+D1 synthetic workspace
+        ↕
+Ordinary accessible shopper page
+```
+
+## Stack
+
+Keep the existing stack unless a blocker is verified:
+
+- Vinext/React
+- TypeScript
+- ChatGPT Sites-compatible deployment
+- D1
+- Vitest
+- Browser/end-to-end tests
+- `document.modelContext.registerTool(...)`
+
+## Domain model
+
+### `shopper_workspaces`
+
+```text
+workspace_id
+authenticated_user_id
+created_at
+updated_at
+```
+
+### `orders`
+
+```text
+order_id
+workspace_id
+order_version
+currency
+masked_refund_destination
+status
+created_at
+updated_at
+```
+
+### `order_items`
+
+```text
+item_id
+order_id
+title
+variant_title
+unit_price_minor
+quantity
+fulfillment_status
+return_deadline
+return_status
+item_version
+```
+
+### `return_policies`
+
+```text
+policy_version
+workspace_id
+effective_at
+rules_json
+```
+
+### `resolution_plans`
+
+```text
+plan_id
+workspace_id
+order_id
+plan_version
+expected_order_version
+status
+summary
+total_refund_minor
+total_additional_cost_minor
+return_method
+expires_at
+approved_by
+approved_at
+rejected_by
+rejected_at
+created_at
+updated_at
+```
+
+### `resolution_actions`
+
+```text
+action_id
+plan_id
+item_id
+preferred_outcome
+resolved_outcome
+exchange_variant_id
+fallback_outcome
+refund_minor
+additional_cost_minor
+fee_minor
+policy_rule_ids
+blocked_reason
+```
+
+### `resolution_executions`
+
+```text
+execution_id
+plan_id
+workspace_id
+idempotency_key
+order_version_before
+order_version_after
+status
+result_json
+created_at
+```
+
+### `audit_events`
+
+```text
+event_id
+workspace_id
+sequence
+event_type
+tool_name
+resource_type
+resource_id
+resource_version_before
+resource_version_after
+actor_id
+arguments_hash
+outcome
+created_at
+```
+
+## Money
+
+- Store money as integer minor units.
+- Format only at the interface boundary.
+- No floating-point business arithmetic.
+- Total refund and additional cost are deterministic.
+- Agent prose is never authoritative for money.
+
+## Policy engine
+
+Rules decide:
+
+- Whether an item is fulfilled and returnable.
+- Whether the return deadline is open.
+- Whether an exchange variant is available.
+- Whether the exchange has an additional cost.
+- Whether the shopper's maximum additional cost permits the exchange.
+- Whether the fallback outcome is allowed.
+- Which return methods are free.
+- Whether any fee applies.
+- Whether the plan can be staged.
+- Whether a staged plan remains valid at apply time.
+
+Every resolution action includes rule IDs and a plain-language rationale.
+
+## Proposal lifecycle
+
+```text
+none
+→ staged
+→ approved | rejected | expired | stale
+→ applied
+```
+
+Requirements:
+
+- Staging captures order version and item versions.
+- Approval captures plan version and authenticated user.
+- Apply rechecks all versions and policy.
+- Any material change invalidates prior approval.
+- Apply uses a unique idempotency key.
+- Apply is atomic.
+- Duplicate execution returns the original committed result or a structured duplicate result, never a second mutation.
+
+## WebMCP registration
+
+- Register tools only when the authenticated workspace is ready.
+- Unregister on component unmount or page transition.
+- Use clear titles and descriptions.
+- Keep schemas strict with `additionalProperties: false`.
+- Update ordinary page state from the same server response.
+- Log every invocation.
+- Support abort signals.
+- Do not use `exposedTo` unless there is a verified cross-origin requirement.
+- Keep the `"tools"` permissions policy same-origin by default.
+
+## Normal-page fallback
+
+The ordinary page must provide:
+
+- Order summary
+- Item options
+- A structured form for the same intents
+- Stage button
+- Plan review
+- Approve/reject
+- Apply button for manual fallback
+- Status and audit timeline
+- WebMCP availability explanation
+
+The WebMCP tools and ordinary buttons call the same server services.
+
+## Synthetic mode
+
+The public challenge build uses deterministic synthetic data and simulated effects.
+
+A future Shopify development-store mode may use:
+
+- Customer Account API for authenticated order and return eligibility.
+- Official return-request capabilities.
+- Admin GraphQL API only with authorized app credentials and required scopes.
+- Current return-processing APIs rather than deprecated refund mutations.
+
+Real integration must remain isolated behind an explicit environment and owner gate.
+
+## Error model
+
+Every server and tool error returns:
+
+```text
+code
+message
+resourceId
+currentVersion
+requiredAction
+retryable
+```
+
+No internal stack traces, secrets, or raw customer data.
+
+## Testing
+
+### Unit
+
+- Money calculations
+- Eligibility
+- Conditional exchange fallback
+- Fees
+- Deadlines
+- Policy rules
+- Plan diff
+- Plan expiry
+- Idempotency
+- Stale versions
+
+### Integration
+
+- Workspace isolation
+- Seed/reset
+- Tool read paths
+- Stage
+- Approval attribution
+- Rejection
+- Apply
+- Duplicate apply
+- Stale order
+- Stale plan
+- Atomic rollback
+- Audit sequence
+
+### Browser
+
+- Tool discovery
+- Correct tool selection
+- Correct ordering
+- Page synchronization
+- Approval boundary
+- Accessible review
+- Ordinary fallback
+- Unsupported WebMCP state

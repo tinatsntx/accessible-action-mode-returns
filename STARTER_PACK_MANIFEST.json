@@ -1,0 +1,27 @@
+{
+  "project": "Accessible Action Mode \u2014 Returns & Exchanges",
+  "repo": "tinatsntx/accessible-action-mode-returns",
+  "local_folder": "C:\\Users\\mstin\\OneDrive\\Documents\\03 - Personal\\Accessible Action Mode - Returns and Exchanges",
+  "file_count": 19,
+  "files": [
+    "AGENTS.md",
+    "CODEX_KICKOFF_PROMPT.md",
+    "README.md",
+    "docs/ACCESSIBILITY_AND_SAFETY.md",
+    "docs/DECISION_LOG.md",
+    "docs/DEMO_SCRIPT.md",
+    "docs/EVALUATION_PLAN.md",
+    "docs/IMPLEMENTATION_PLAN.md",
+    "docs/MISSION.md",
+    "docs/OWNER_GATES.md",
+    "docs/PRD.md",
+    "docs/PROJECT_CONTRACT.md",
+    "docs/PROVENANCE.md",
+    "docs/REFERENCES.md",
+    "docs/SHOPIFY_PATH.md",
+    "docs/SUBMISSION_CHECKLIST.md",
+    "docs/TECHNICAL_SPEC.md",
+    "docs/TOOL_CONTRACTS.md",
+    "docs/VISION.md"
+  ]
+}
