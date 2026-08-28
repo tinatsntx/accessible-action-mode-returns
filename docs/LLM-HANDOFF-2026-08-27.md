@@ -4,7 +4,7 @@ Generated: 2026-08-27
 Primary Codex task: **Intake Rescue — Primary Development**  
 Repository: <https://github.com/tinatsntx/intake-rescue>  
 Live Site: <https://intake-rescue.tinatsntx.chatgpt.site/>  
-Current GitHub `main`: `51f44195361fc7ef65f996210f7af6e41998776c`  
+Project implementation state summarized through commit: `51f44195361fc7ef65f996210f7af6e41998776c`
 Current live Sites version: 8, built from `4bb7271f21ba470ef243c0ce37ba228154843e02`  
 
 ## Purpose of this document
@@ -604,7 +604,7 @@ You are continuing Intake Rescue for OpenAI's current WebMCP Challenge on Devpos
 
 Treat the repository as the durable source of truth. Read AGENTS.md, README.md, docs/MISSION.md, docs/VISION.md, docs/hackathon-build/, docs/pilot-hardening/, docs/phase-2/, and .devpost-hackathon-state.json before acting.
 
-The synthetic product, Pilot Hardening Phase 1, Phase 2 recovery proof, private deployment, and live four-tool WebMCP verification are complete. GitHub main is currently 51f44195361fc7ef65f996210f7af6e41998776c. The owner acknowledged the official rules, and the Devpost workflow is at Resources with next command resources.
+The synthetic product, Pilot Hardening Phase 1, Phase 2 recovery proof, private deployment, and live four-tool WebMCP verification are complete through implementation commit 51f44195361fc7ef65f996210f7af6e41998776c. The owner acknowledged the official rules, and the Devpost workflow is at Resources with next command resources.
 
 Do not add tools, real data, production integrations, outbound communication, clinical inference, or public access. Do not choose a license, change repository/Site visibility, publish a video, or submit to Devpost without the owner's separate explicit authorization for that exact action.
 
