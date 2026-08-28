@@ -37,6 +37,7 @@ Every record is fictional. Applying a batch records simulated outreach only; it 
 - [Accessibility and failure-state checks](docs/phase-2/ACCESSIBILITY.md)
 - [WebMCP Challenge readiness](docs/phase-2/CHALLENGE-READINESS.md)
 - [Phase 2 verification](docs/phase-2/VERIFICATION.md)
+- [Complete LLM thread handoff](docs/LLM-HANDOFF-2026-08-27.md)
 
 These repository documents are the current source of truth. Decisions made in chat should be reflected here before they are treated as durable project direction.
 
