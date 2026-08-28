@@ -1,5 +1,11 @@
 # Implementation Plan
 
+## Status — August 28, 2026
+
+The local synthetic vertical slice, complete product behavior, deterministic safety tests, and automated accessibility/browser checks are implemented. The next active gate is private Site deployment and in-app-browser proof. Shopify work, license selection, public visibility, video publication, and Devpost submission have not been authorized or started.
+
+This document retains the planned schedule below for delivery context; current executable evidence is recorded in `docs/VERIFICATION.md`.
+
 ## Deadline
 
 Official submission deadline:

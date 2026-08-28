@@ -1,6 +1,7 @@
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Principal } from '../lib/contracts';
+import type { Principal, ResolutionIntent } from '../lib/contracts';
+import { calculateResolutionPlan, getReturnExchangeOptions, ITEM_IDS, POLICY_VERSION, SYNTHETIC_ORDER_ID } from '../lib/policy';
 
 const testState = vi.hoisted(() => ({ db: undefined as D1Database | undefined }));
 
@@ -12,12 +13,42 @@ vi.mock('@/db', () => ({
 }));
 
 const repository = await import('../lib/repository');
+const baseTime = new Date('2026-08-28T15:00:00.000Z');
 
 function principal(id: string): Principal {
   return { id, email: `${id}@example.test`, displayName: id, localDevelopment: true };
 }
 
-describe('D1 workflow integration', () => {
+const heroIntents: ResolutionIntent[] = [
+  { itemId: ITEM_IDS.jacket, preferredOutcome: 'refund' },
+  {
+    itemId: ITEM_IDS.shoes,
+    preferredOutcome: 'exchange',
+    exchangeVariantId: 'SHOES-SIZE-9',
+    fallbackOutcome: 'refund',
+    maximumAdditionalCost: '0.00',
+  },
+  { itemId: ITEM_IDS.coffee, preferredOutcome: 'keep' },
+];
+
+async function stage(actor: Principal, now = baseTime) {
+  return repository.stageResolutionPlan(actor, {
+    orderId: SYNTHETIC_ORDER_ID,
+    expectedOrderVersion: 1,
+    intents: heroIntents,
+    preferredReturnMethod: 'any_free_method',
+  }, { now });
+}
+
+async function approve(actor: Principal, planId: string, now = new Date(baseTime.getTime() + 1_000)) {
+  return repository.decideResolutionPlan(actor, {
+    planId,
+    expectedPlanVersion: 1,
+    decision: 'approve',
+  }, { now });
+}
+
+describe('D1 returns workflow integration', () => {
   let miniflare: Miniflare;
 
   beforeAll(async () => {
@@ -25,8 +56,8 @@ describe('D1 workflow integration', () => {
       convertV4MiniflareOptions({
         modules: true,
         script: 'export default { fetch() { return new Response("ok"); } }',
-        compatibilityDate: '2026-05-22',
-        d1Databases: { DB: 'intake-rescue-test-db' },
+        compatibilityDate: '2026-08-28',
+        d1Databases: { DB: 'accessible-action-mode-test-db' },
       }),
     );
     testState.db = await miniflare.getD1Database('DB');
@@ -36,384 +67,429 @@ describe('D1 workflow integration', () => {
     await miniflare.dispose();
   });
 
-  it('seeds isolated synthetic workspaces and blocks cross-workspace batch access', async () => {
-    const alpha = principal('workspace-alpha');
-    const beta = principal('workspace-beta');
-    const alphaSnapshot = await repository.getWorkspace(alpha);
-    const betaSnapshot = await repository.getWorkspace(beta);
-    expect(alphaSnapshot.summary).toMatchObject({ totalRequests: 6, stalledRequests: 4 });
-    expect(betaSnapshot.summary).toMatchObject({ totalRequests: 6, stalledRequests: 4 });
+  it('seeds one masked synthetic AAM-2048 workspace per authenticated principal', async () => {
+    const alpha = principal('seed-alpha');
+    const beta = principal('seed-beta');
+    const [alphaWorkspace, betaWorkspace] = await Promise.all([
+      repository.getWorkspace(alpha, { now: baseTime }),
+      repository.getWorkspace(beta, { now: baseTime }),
+    ]);
 
-    const staged = await repository.stageRecoveryPlan(alpha, {
-      expectedQueueRevision: alphaSnapshot.queueRevision,
-      idempotencyKey: 'stage-alpha-0001',
-    });
-    expect(staged.batch).toMatchObject({ status: 'draft', proposedCount: 3, blockedCount: 1 });
-    await expect(repository.inspectRecoveryBatch(beta, staged.batch.id)).rejects.toMatchObject({
-      code: 'batch_not_found',
+    for (const workspace of [alphaWorkspace, betaWorkspace]) {
+      expect(workspace).toMatchObject({
+        store: { id: 'morrow-and-pine', dataMode: 'synthetic_only' },
+        order: {
+          orderId: SYNTHETIC_ORDER_ID,
+          orderVersion: 'order-v1',
+          maskedRefundDestination: 'Visa •••• 1844',
+          readOnly: true,
+        },
+      });
+      expect(workspace.order.items).toHaveLength(3);
+      expect(workspace.order.items.map((item) => item.unitPrice)).toEqual(['74.00', '96.00', '119.00']);
+      expect(workspace.plans).toHaveLength(0);
+    }
+    expect(alphaWorkspace.viewer.actorId).not.toBe(betaWorkspace.viewer.actorId);
+  });
+
+  it('keeps plan identifiers and reads inside the authenticated workspace', async () => {
+    const alpha = principal('isolation-alpha');
+    const beta = principal('isolation-beta');
+    const staged = await stage(alpha);
+
+    await expect(repository.getResolutionPlan(beta, staged.plan.planId, { now: baseTime })).rejects.toMatchObject({
+      code: 'PLAN_NOT_FOUND',
       status: 404,
     });
-    expect((await repository.getWorkspace(beta)).batches).toHaveLength(0);
+    expect((await repository.getWorkspace(beta, { now: baseTime })).plans).toHaveLength(0);
   });
 
-  it('resolves server-owned clinic memberships and enforces clinic roles', async () => {
-    const owner = principal('clinic-owner');
-    const auditor = principal('clinic-auditor');
-    const staff = principal('clinic-intake-staff');
-    const ownerSnapshot = await repository.getWorkspace(owner);
-    expect(ownerSnapshot).toMatchObject({
-      clinic: { id: owner.id, dataMode: 'synthetic_only', retentionDays: 30 },
-      viewer: { role: 'owner' },
+  it('records authoritative read audits without changing order state', async () => {
+    const actor = principal('read-audits');
+    const before = await repository.getWorkspace(actor, { now: baseTime });
+    const orderRead = await repository.getOrder(actor, SYNTHETIC_ORDER_ID, {
+      auditTool: 'get_order',
+      now: baseTime,
     });
+    const optionsRead = await repository.getOptions(actor, {
+      orderId: SYNTHETIC_ORDER_ID,
+      itemIds: [ITEM_IDS.jacket, ITEM_IDS.shoes],
+      expectedOrderVersion: 1,
+    }, { auditTool: 'get_return_exchange_options', now: baseTime });
 
-    const createdAt = new Date().toISOString();
-    await testState.db!.batch([
-      testState.db!
-        .prepare(`INSERT INTO clinic_memberships (clinic_id, actor_id, role, is_default, created_at)
-          VALUES (?, ?, 'auditor', 1, ?)`)
-        .bind(owner.id, auditor.id, createdAt),
-      testState.db!
-        .prepare(`INSERT INTO clinic_memberships (clinic_id, actor_id, role, is_default, created_at)
-          VALUES (?, ?, 'intake_staff', 1, ?)`)
-        .bind(owner.id, staff.id, createdAt),
+    expect(orderRead.order.orderVersion).toBe('order-v1');
+    expect(optionsRead.options.optionsByItem).toHaveLength(2);
+    expect(optionsRead.options.policyVersion).toBe(POLICY_VERSION);
+    const after = await repository.getWorkspace(actor, { now: baseTime });
+    expect(after.order).toMatchObject({ orderVersion: before.order.orderVersion, existingReturns: [] });
+    expect(after.auditEvents.map((event) => event.toolName)).toEqual(expect.arrayContaining([
+      'get_order',
+      'get_return_exchange_options',
+    ]));
+  });
+
+  it('fails read paths closed when the persisted policy is no longer authoritative', async () => {
+    const actor = principal('policy-read-guard');
+    const staged = await stage(actor);
+    await testState.db!
+      .prepare('UPDATE return_policies SET rules_json = ? WHERE workspace_id = ? AND policy_version = ?')
+      .bind('{}', actor.id, POLICY_VERSION)
+      .run();
+
+    await expect(repository.getWorkspace(actor, { now: baseTime })).rejects.toMatchObject({ code: 'POLICY_CHANGED' });
+    await expect(repository.getOrder(actor, SYNTHETIC_ORDER_ID, {
+      auditTool: 'get_order',
+      now: baseTime,
+    })).rejects.toMatchObject({ code: 'POLICY_CHANGED' });
+    await expect(repository.getResolutionPlan(actor, staged.plan.planId, {
+      auditTool: 'get_resolution_plan',
+      now: baseTime,
+    })).rejects.toMatchObject({ code: 'POLICY_CHANGED' });
+    const successReadAudits = await testState.db!
+      .prepare(`SELECT COUNT(*) AS count FROM resolution_audit_events
+        WHERE workspace_id = ? AND tool_name IN ('get_order', 'get_resolution_plan') AND outcome = 'success'`)
+      .bind(actor.id)
+      .first<{ count: number }>();
+    expect(Number(successReadAudits?.count)).toBe(0);
+  });
+
+  it('stages the exact hero plan as reviewable and not submitted', async () => {
+    const actor = principal('stage-hero');
+    const staged = await stage(actor);
+
+    expect(staged.plan).toMatchObject({
+      planVersion: 'plan-v1',
+      status: 'staged',
+      approvalStatus: 'pending',
+      expectedOrderVersion: 'order-v1',
+      policyVersion: POLICY_VERSION,
+      totalRefund: '74.00',
+      totalAdditionalCost: '0.00',
+      blockedItems: [],
+      requiresPageApproval: true,
+      submitted: false,
+      returnMethod: { methodId: 'qr-dropoff-free', fee: '0.00' },
+    });
+    expect(staged.plan.itemResolutions.map((item) => [item.itemId, item.resolvedOutcome])).toEqual([
+      [ITEM_IDS.jacket, 'refund'],
+      [ITEM_IDS.shoes, 'exchange'],
+      [ITEM_IDS.coffee, 'keep'],
+    ]);
+    expect(staged.workspace.order.items.every((item) => item.returnStatus === 'none')).toBe(true);
+  });
+
+  it('approves and applies a valid subset plan while guarding the complete order snapshot', async () => {
+    const actor = principal('subset-plan');
+    const staged = await repository.stageResolutionPlan(actor, {
+      orderId: SYNTHETIC_ORDER_ID,
+      expectedOrderVersion: 1,
+      intents: [{ itemId: ITEM_IDS.jacket, preferredOutcome: 'refund' }],
+      preferredReturnMethod: 'any_free_method',
+    }, { now: baseTime });
+
+    expect(staged.plan.itemResolutions).toHaveLength(3);
+    expect(staged.plan.itemResolutions.slice(1).map((item) => item.resolvedOutcome)).toEqual(['keep', 'keep']);
+    expect(staged.plan.totalRefund).toBe('74.00');
+    await approve(actor, staged.plan.planId);
+    const applied = await repository.applyApprovedResolution(actor, {
+      planId: staged.plan.planId,
+      expectedPlanVersion: 1,
+      idempotencyKey: 'apply:subset:once',
+    }, { now: new Date(baseTime.getTime() + 2_000) });
+
+    expect(applied.workspace.order.existingReturns).toEqual([
+      { itemId: ITEM_IDS.jacket, outcome: 'refund', status: 'refund_pending' },
+    ]);
+    expect(applied.workspace.order.items.find((item) => item.itemId === ITEM_IDS.shoes)).toMatchObject({
+      itemVersion: 'item-v1',
+      returnStatus: 'none',
+    });
+  });
+
+  it('requires ordinary-page approval before apply', async () => {
+    const actor = principal('approval-required');
+    const staged = await stage(actor);
+    await expect(repository.applyApprovedResolution(actor, {
+      planId: staged.plan.planId,
+      expectedPlanVersion: 1,
+      idempotencyKey: 'apply:approval-required',
+    }, { now: new Date(baseTime.getTime() + 2_000) })).rejects.toMatchObject({
+      code: 'APPROVAL_REQUIRED',
+      status: 409,
+    });
+    expect((await repository.getWorkspace(actor, { now: baseTime })).order.existingReturns).toEqual([]);
+  });
+
+  it('captures the approving shopper and applies the unchanged plan exactly once', async () => {
+    const actor = principal('apply-once');
+    const staged = await stage(actor);
+    const fresh = calculateResolutionPlan(
+      staged.workspace.order,
+      getReturnExchangeOptions(staged.workspace.order, new Date(baseTime.getTime() + 1_000)),
+      heroIntents,
+      'any_free_method',
+    );
+    expect({
+      itemResolutions: staged.plan.itemResolutions,
+      returnMethod: staged.plan.returnMethod,
+      totalRefund: staged.plan.totalRefund,
+      totalAdditionalCost: staged.plan.totalAdditionalCost,
+      fees: staged.plan.fees,
+      blockedItems: staged.plan.blockedItems,
+      exactDiff: staged.plan.exactDiff,
+      summary: staged.plan.summary,
+    }).toEqual(fresh);
+    const approved = await approve(actor, staged.plan.planId);
+    expect(approved.plan).toMatchObject({
+      status: 'approved',
+      approvalStatus: 'approved',
+      approvedByMasked: 'Current signed-in shopper',
+      planVersion: 'plan-v1',
+    });
+    expect(approved.plan.approvedAt).toBeTruthy();
+
+    const applied = await repository.applyApprovedResolution(actor, {
+      planId: staged.plan.planId,
+      expectedPlanVersion: 1,
+      idempotencyKey: 'apply:hero:once',
+    }, { now: new Date(baseTime.getTime() + 2_000) });
+    expect(applied.result).toMatchObject({
+      status: 'applied',
+      orderVersionBefore: 'order-v1',
+      orderVersionAfter: 'order-v2',
+      refundPending: '$74.00',
+      exchangeReserved: 'Stone · Size 9',
+      dropOffMethod: 'Free QR drop-off',
+      qrCodeReference: 'AAM-QR-2048',
+      simulatedOnly: true,
+    });
+    expect(applied.workspace.order.existingReturns).toEqual([
+      { itemId: ITEM_IDS.jacket, outcome: 'refund', status: 'refund_pending' },
+      { itemId: ITEM_IDS.shoes, outcome: 'exchange', status: 'exchange_reserved' },
     ]);
 
-    const auditorSnapshot = await repository.getWorkspace(auditor);
-    expect(auditorSnapshot).toMatchObject({
-      clinic: { id: owner.id },
-      viewer: { actorId: auditor.id, role: 'auditor', capabilities: ['read'] },
-      summary: ownerSnapshot.summary,
-    });
-    await expect(
-      repository.stageRecoveryPlan(auditor, {
-        expectedQueueRevision: auditorSnapshot.queueRevision,
-        idempotencyKey: 'auditor-stage-0001',
-      }),
-    ).rejects.toMatchObject({ code: 'insufficient_clinic_role', status: 403 });
-    await expect(repository.resetDemoWorkspace(staff, { idempotencyKey: 'staff-reset-0001' })).rejects.toMatchObject({
-      code: 'insufficient_clinic_role',
-      status: 403,
-    });
-
-    const staffSnapshot = await repository.getWorkspace(staff);
-    const staged = await repository.stageRecoveryPlan(staff, {
-      expectedQueueRevision: staffSnapshot.queueRevision,
-      idempotencyKey: 'staff-stage-0001',
-    });
-    expect(staged.batch.createdBy).toBe(staff.id);
-    expect(staged.workspace.clinic.id).toBe(owner.id);
-  });
-
-  it('fails closed for non-synthetic clinic mode', async () => {
-    const actor = principal('clinic-mode-boundary');
-    await repository.getWorkspace(actor);
-    await testState.db!
-      .prepare("UPDATE clinics SET data_mode = 'production' WHERE id = ?")
-      .bind(actor.id)
-      .run();
-    await expect(repository.getWorkspace(actor)).rejects.toMatchObject({
-      code: 'clinic_data_mode_not_allowed',
-      status: 403,
-    });
-
-    const orphan = principal('clinic-orphan-boundary');
-    await testState.db!
-      .prepare(`INSERT INTO clinics (id, name, data_mode, retention_days, created_by, created_at)
-        VALUES (?, 'Existing production clinic', 'production', 30, 'operator', ?)`)
-      .bind(orphan.id, new Date().toISOString())
-      .run();
-    await expect(repository.getWorkspace(orphan)).rejects.toMatchObject({
-      code: 'clinic_membership_required',
-      status: 403,
-    });
-    const latentMembership = await testState.db!
-      .prepare('SELECT COUNT(*) AS count FROM clinic_memberships WHERE clinic_id = ? AND actor_id = ?')
-      .bind(orphan.id, orphan.id)
+    for (const key of ['apply:hero:once', 'apply:hero:different']) {
+      await expect(repository.applyApprovedResolution(actor, {
+        planId: staged.plan.planId,
+        expectedPlanVersion: 1,
+        idempotencyKey: key,
+      }, { now: new Date(baseTime.getTime() + 3_000) })).rejects.toMatchObject({
+        code: 'DUPLICATE_EXECUTION',
+        status: 409,
+      });
+    }
+    const executionCount = await testState.db!
+      .prepare('SELECT COUNT(*) AS count FROM resolution_executions WHERE workspace_id = ? AND plan_id = ?')
+      .bind(actor.id, staged.plan.planId)
       .first<{ count: number }>();
-    expect(latentMembership?.count).toBe(0);
+    expect(Number(executionCount?.count)).toBe(1);
   });
 
-  it('applies the configured event-history retention window per clinic', async () => {
-    const actor = principal('clinic-retention');
-    const now = new Date('2026-08-27T15:00:00.000Z');
-    await repository.getWorkspace(actor, { now });
-    await testState.db!.batch([
-      testState.db!
-        .prepare(`INSERT INTO audit_events
-          (workspace_id, id, sequence, event_type, actor_id, tool_name, entity_type, entity_id, details_json, created_at)
-          VALUES (?, 'expired-audit', 999, 'expired_test', ?, NULL, 'workspace', NULL, '{}', '2026-06-01T00:00:00.000Z')`)
-        .bind(actor.id, actor.id),
-      testState.db!
-        .prepare(`INSERT INTO inbound_events
-          (workspace_id, id, event_key, request_id, event_type, payload_json, created_at)
-          VALUES (?, 'expired-inbound', 'expired-inbound-key', '*', 'expired_test', '{}', '2026-06-01T00:00:00.000Z')`)
-        .bind(actor.id),
-    ]);
-
-    await repository.getWorkspace(actor, { now });
-    const expiredAudit = await testState.db!
-      .prepare("SELECT COUNT(*) AS count FROM audit_events WHERE workspace_id = ? AND id = 'expired-audit'")
-      .bind(actor.id)
-      .first<{ count: number }>();
-    const expiredInbound = await testState.db!
-      .prepare("SELECT COUNT(*) AS count FROM inbound_events WHERE workspace_id = ? AND id = 'expired-inbound'")
-      .bind(actor.id)
-      .first<{ count: number }>();
-    expect(expiredAudit?.count).toBe(0);
-    expect(expiredInbound?.count).toBe(0);
-  });
-
-  it('rejects stale queue revisions and duplicate staging keys', async () => {
-    const actor = principal('workspace-stage-conflicts');
-    const snapshot = await repository.getWorkspace(actor);
-    await expect(
-      repository.stageRecoveryPlan(actor, {
-        expectedQueueRevision: 'q1-stale',
-        idempotencyKey: 'stage-stale-0001',
-      }),
-    ).rejects.toMatchObject({ code: 'stale_queue_revision', status: 409 });
-
-    await repository.stageRecoveryPlan(actor, {
-      expectedQueueRevision: snapshot.queueRevision,
-      idempotencyKey: 'stage-duplicate-0001',
-    });
-    await expect(
-      repository.stageRecoveryPlan(actor, {
-        expectedQueueRevision: snapshot.queueRevision,
-        idempotencyKey: 'stage-duplicate-0001',
-      }),
-    ).rejects.toMatchObject({ code: 'duplicate_stage_request', status: 409 });
-  });
-
-  it('rejects batches staged under a different policy version', async () => {
-    const actor = principal('workspace-policy-version');
-    const snapshot = await repository.getWorkspace(actor);
-    const staged = await repository.stageRecoveryPlan(actor, {
-      expectedQueueRevision: snapshot.queueRevision,
-      idempotencyKey: 'stage-policy-version-0001',
-    });
-    await testState.db!
-      .prepare("UPDATE recovery_batches SET policy_version = 'legacy-policy' WHERE workspace_id = ? AND id = ?")
-      .bind(actor.id, staged.batch.id)
-      .run();
-    await expect(repository.decideRecoveryBatch(actor, {
-      batchId: staged.batch.id,
-      expectedBatchVersion: staged.batch.version,
-      decision: 'approve',
-    })).rejects.toMatchObject({ code: 'stale_policy_version', status: 409 });
-  });
-
-  it('bounds retained recovery batches per synthetic clinic', async () => {
-    const actor = principal('workspace-batch-capacity');
-    const snapshot = await repository.getWorkspace(actor);
-    const createdAt = new Date().toISOString();
-    await testState.db!.batch(Array.from({ length: 64 }, (_, index) => testState.db!
-      .prepare(`INSERT INTO recovery_batches
-        (workspace_id, id, status, queue_revision, version, policy_version, stage_idempotency_key, created_by, created_at)
-        VALUES (?, ?, 'rejected', ?, 1, 'intake-recovery-v1', ?, ?, ?)`)
-      .bind(actor.id, `capacity-batch-${index}`, snapshot.queueRevision, `capacity-stage-${index}`, actor.id, createdAt)));
-
-    await expect(repository.stageRecoveryPlan(actor, {
-      expectedQueueRevision: snapshot.queueRevision,
-      idempotencyKey: 'stage-over-capacity-0001',
-    })).rejects.toMatchObject({ code: 'clinic_batch_limit_reached', status: 429 });
-  });
-
-  it('requires attributable approval and applies an unchanged batch exactly once', async () => {
-    const actor = principal('workspace-approved-apply');
-    const snapshot = await repository.getWorkspace(actor);
-    const staged = await repository.stageRecoveryPlan(actor, {
-      expectedQueueRevision: snapshot.queueRevision,
-      idempotencyKey: 'stage-approved-0001',
-    });
-    await expect(
-      repository.applyRecoveryBatch(actor, {
-        batchId: staged.batch.id,
-        expectedBatchVersion: staged.batch.version,
-        idempotencyKey: 'apply-before-approval',
-      }),
-    ).rejects.toMatchObject({ code: 'batch_not_approved', status: 409 });
-
-    const approved = await repository.decideRecoveryBatch(actor, {
-      batchId: staged.batch.id,
-      expectedBatchVersion: staged.batch.version,
-      decision: 'approve',
-    });
-    expect(approved.batch).toMatchObject({ status: 'approved', version: 2, approvedBy: actor.id });
-
-    const applied = await repository.applyRecoveryBatch(actor, {
-      batchId: staged.batch.id,
-      expectedBatchVersion: approved.batch.version,
-      idempotencyKey: 'apply-approved-0001',
-    });
-    expect(applied).toMatchObject({ appliedActions: 3 });
-    expect(applied.batch).toMatchObject({ status: 'applied', version: 3 });
-    expect(applied.workspace.summary).toMatchObject({ stalledRequests: 3, waitingOnStaff: 2 });
-    await expect(
-      repository.applyRecoveryBatch(actor, {
-        batchId: staged.batch.id,
-        expectedBatchVersion: approved.batch.version,
-        idempotencyKey: 'apply-approved-0001',
-      }),
-    ).rejects.toMatchObject({ code: 'duplicate_batch_application', status: 409 });
-  });
-
-  it('records rejection once and rejects stale or repeated decisions', async () => {
-    const actor = principal('workspace-rejection');
-    const snapshot = await repository.getWorkspace(actor);
-    const staged = await repository.stageRecoveryPlan(actor, {
-      expectedQueueRevision: snapshot.queueRevision,
-      idempotencyKey: 'stage-rejection-0001',
-    });
-    await expect(
-      repository.decideRecoveryBatch(actor, {
-        batchId: staged.batch.id,
-        expectedBatchVersion: 99,
-        decision: 'approve',
-      }),
-    ).rejects.toMatchObject({ code: 'stale_batch_version', status: 409 });
-
-    const rejected = await repository.decideRecoveryBatch(actor, {
-      batchId: staged.batch.id,
-      expectedBatchVersion: 1,
-      decision: 'reject',
-      reason: 'Reviewer wants a direct call instead.',
-    });
-    expect(rejected.batch).toMatchObject({
-      status: 'rejected',
-      rejectedBy: actor.id,
-      rejectionReason: 'Reviewer wants a direct call instead.',
-    });
-    await expect(
-      repository.decideRecoveryBatch(actor, {
-        batchId: staged.batch.id,
-        expectedBatchVersion: 1,
-        decision: 'approve',
-      }),
-    ).rejects.toMatchObject({ code: 'batch_already_decided', status: 409 });
-  });
-
-  it('completes one inbound transition idempotently and resets the deterministic demo', async () => {
-    const actor = principal('workspace-inbound-reset');
-    const snapshot = await repository.getWorkspace(actor);
-    await expect(repository.completeSyntheticInbound(actor, {
-      requestId: 'IR-1047',
-      eventKey: 'inbound-complete-0001',
-    })).rejects.toMatchObject({ code: 'inbound_recovery_not_applied', status: 409 });
-    await expect(repository.completeSyntheticInbound(actor, {
-      requestId: 'IR-1047',
-      eventKey: 'reset:reserved-inbound-key',
-    })).rejects.toMatchObject({ code: 'reserved_inbound_event_key', status: 400 });
-    const staged = await repository.stageRecoveryPlan(actor, {
-      expectedQueueRevision: snapshot.queueRevision,
-      requestIds: ['IR-1047'],
-      idempotencyKey: 'stage-inbound-eligible-0001',
-    });
-    const approved = await repository.decideRecoveryBatch(actor, {
-      batchId: staged.batch.id,
-      expectedBatchVersion: staged.batch.version,
-      decision: 'approve',
-    });
-    await repository.applyRecoveryBatch(actor, {
-      batchId: staged.batch.id,
-      expectedBatchVersion: approved.batch.version,
-      idempotencyKey: 'apply-inbound-eligible-0001',
-    });
-    const completed = await repository.completeSyntheticInbound(actor, {
-      requestId: 'IR-1047',
-      eventKey: 'inbound-complete-0001',
-    });
-    expect(completed).toMatchObject({ requestId: 'IR-1047', status: 'ready_for_staff_review' });
-    expect(completed.workspace.summary.readyForStaffReview).toBe(2);
-    await expect(
-      repository.completeSyntheticInbound(actor, {
-        requestId: 'IR-1047',
-        eventKey: 'inbound-complete-0001',
-      }),
-    ).rejects.toMatchObject({ code: 'duplicate_inbound_event', status: 409 });
-
-    const reset = await repository.resetDemoWorkspace(actor, { idempotencyKey: 'reset-demo-0001' });
-    expect(reset.workspace.summary).toMatchObject({ totalRequests: 6, stalledRequests: 4, readyForStaffReview: 1 });
-    expect(reset.workspace.batches).toHaveLength(0);
-    await expect(
-      repository.resetDemoWorkspace(actor, { idempotencyKey: 'reset-demo-0001' }),
-    ).rejects.toMatchObject({ code: 'duplicate_reset_request', status: 409 });
-  });
-
-  it('commits only one inbound event and success audit under a race', async () => {
-    const actor = principal('workspace-inbound-race');
-    const snapshot = await repository.getWorkspace(actor);
-    const staged = await repository.stageRecoveryPlan(actor, {
-      expectedQueueRevision: snapshot.queueRevision,
-      requestIds: ['IR-1047'],
-      idempotencyKey: 'stage-inbound-race-0001',
-    });
-    const approved = await repository.decideRecoveryBatch(actor, {
-      batchId: staged.batch.id,
-      expectedBatchVersion: staged.batch.version,
-      decision: 'approve',
-    });
-    await repository.applyRecoveryBatch(actor, {
-      batchId: staged.batch.id,
-      expectedBatchVersion: approved.batch.version,
-      idempotencyKey: 'apply-inbound-race-0001',
-    });
-
+  it('allows only one winner under concurrent apply attempts', async () => {
+    const actor = principal('concurrent-apply');
+    const staged = await stage(actor);
+    await approve(actor, staged.plan.planId);
     const attempts = await Promise.allSettled([
-      repository.completeSyntheticInbound(actor, { requestId: 'IR-1047', eventKey: 'inbound-race-key-0001' }),
-      repository.completeSyntheticInbound(actor, { requestId: 'IR-1047', eventKey: 'inbound-race-key-0002' }),
+      repository.applyApprovedResolution(actor, {
+        planId: staged.plan.planId,
+        expectedPlanVersion: 1,
+        idempotencyKey: 'apply:race:first',
+      }, { now: new Date(baseTime.getTime() + 2_000) }),
+      repository.applyApprovedResolution(actor, {
+        planId: staged.plan.planId,
+        expectedPlanVersion: 1,
+        idempotencyKey: 'apply:race:second',
+      }, { now: new Date(baseTime.getTime() + 2_000) }),
     ]);
     expect(attempts.filter((attempt) => attempt.status === 'fulfilled')).toHaveLength(1);
-    const inboundCount = await testState.db!
-      .prepare("SELECT COUNT(*) AS count FROM inbound_events WHERE workspace_id = ? AND request_id = 'IR-1047' AND event_type = 'synthetic_intake_completed'")
+    const loser = attempts.find((attempt) => attempt.status === 'rejected');
+    expect(loser).toMatchObject({ reason: { code: 'DUPLICATE_EXECUTION' } });
+
+    const state = await repository.getWorkspace(actor, { now: new Date(baseTime.getTime() + 3_000) });
+    expect(state.order.orderVersion).toBe('order-v2');
+    const executions = await testState.db!
+      .prepare('SELECT COUNT(*) AS count FROM resolution_executions WHERE workspace_id = ?')
       .bind(actor.id)
       .first<{ count: number }>();
-    const auditCount = await testState.db!
-      .prepare("SELECT COUNT(*) AS count FROM audit_events WHERE workspace_id = ? AND entity_id = 'IR-1047' AND event_type = 'synthetic_inbound_completed'")
-      .bind(actor.id)
-      .first<{ count: number }>();
-    expect(inboundCount?.count).toBe(1);
-    expect(auditCount?.count).toBe(1);
+    expect(Number(executions?.count)).toBe(1);
   });
 
-  it('keeps an ordered durable audit timeline', async () => {
-    const actor = principal('workspace-audit-order');
-    await repository.getWorkspace(actor, { auditTool: 'get_queue_summary' });
-    const snapshot = await repository.getWorkspace(actor);
-    const sequences = snapshot.auditEvents.map((event) => event.sequence);
-    expect(sequences).toEqual([...sequences].sort((a, b) => b - a));
-    expect(new Set(sequences).size).toBe(sequences.length);
-    expect(snapshot.auditEvents.map((event) => event.eventType)).toEqual(
-      expect.arrayContaining(['workspace_seeded', 'queue_read']),
-    );
+  it('never applies a rejected plan', async () => {
+    const actor = principal('reject-plan');
+    const staged = await stage(actor);
+    const rejected = await repository.decideResolutionPlan(actor, {
+      planId: staged.plan.planId,
+      expectedPlanVersion: 1,
+      decision: 'reject',
+      reason: 'I changed my mind.',
+    }, { now: new Date(baseTime.getTime() + 1_000) });
+    expect(rejected.plan).toMatchObject({ status: 'rejected', approvalStatus: 'rejected', submitted: false });
+    await expect(repository.applyApprovedResolution(actor, {
+      planId: staged.plan.planId,
+      expectedPlanVersion: 1,
+      idempotencyKey: 'apply:rejected:plan',
+    }, { now: new Date(baseTime.getTime() + 2_000) })).rejects.toMatchObject({ code: 'PLAN_REJECTED' });
+    expect((await repository.getWorkspace(actor, { now: baseTime })).order.existingReturns).toEqual([]);
+  });
 
-    await Promise.all(Array.from({ length: 4 }, () => repository.getWorkspace(actor, { auditTool: 'get_queue_summary' })));
-    const concurrent = await repository.getWorkspace(actor);
-    const concurrentSequences = concurrent.auditEvents.map((event) => event.sequence);
-    expect(new Set(concurrentSequences).size).toBe(concurrentSequences.length);
-  }, 15_000);
+  it('rejects an ordinary-page decision after the staged plan becomes stale', async () => {
+    const actor = principal('reject-stale-plan');
+    const staged = await stage(actor);
+    await repository.makeOrderStale(actor, { idempotencyKey: 'decision-stale' }, {
+      now: new Date(baseTime.getTime() + 1_000),
+    });
 
-  it('creates the planned indexes and uses the queue index', async () => {
-    const actor = principal('workspace-query-plan');
-    await repository.getWorkspace(actor);
-    const indexes = await testState.db!
-      .prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE 'idx_%' ORDER BY name")
-      .all<{ name: string }>();
-    expect(indexes.results.map((row) => row.name)).toEqual(
-      expect.arrayContaining([
-        'idx_intake_requests_queue',
-        'idx_recovery_batches_status',
-        'idx_audit_events_created',
-        'idx_recovery_actions_idempotency',
-        'idx_inbound_events_key',
-        'idx_inbound_events_retention',
-        'idx_clinic_memberships_actor',
-      ]),
-    );
-    const plan = await testState.db!
-      .prepare("EXPLAIN QUERY PLAN SELECT * FROM intake_requests WHERE workspace_id = ? AND status = 'stalled' ORDER BY stalled_since")
+    await expect(repository.decideResolutionPlan(actor, {
+      planId: staged.plan.planId,
+      expectedPlanVersion: 1,
+      decision: 'reject',
+      reason: 'This stale proposal should not accept a new decision.',
+    }, { now: new Date(baseTime.getTime() + 2_000) })).rejects.toMatchObject({ code: 'STALE_ORDER' });
+  });
+
+  it.each([
+    ['expired', 'PLAN_EXPIRED'],
+    ['stale-order', 'STALE_ORDER'],
+    ['policy-change', 'POLICY_CHANGED'],
+    ['policy-rules-change', 'POLICY_CHANGED'],
+    ['new-policy-row', 'POLICY_CHANGED'],
+    ['item-snapshot-change', 'STALE_ORDER'],
+    ['plan-content-change', 'POLICY_CHANGED'],
+    ['action-content-change', 'POLICY_CHANGED'],
+    ['stale-plan-version', 'STALE_PLAN'],
+  ])('rejects apply after %s with no partial business mutation', async (scenario, errorCode) => {
+    const actor = principal(`guard-${scenario}`);
+    const staged = await stage(actor);
+    await approve(actor, staged.plan.planId);
+    let applyAt = new Date(baseTime.getTime() + 2_000);
+
+    if (scenario === 'expired') {
+      applyAt = new Date(baseTime.getTime() + 16 * 60 * 1_000);
+    } else if (scenario === 'stale-order') {
+      await repository.makeOrderStale(actor, { idempotencyKey: 'stale:order:test' }, { now: applyAt });
+    } else if (scenario === 'policy-change') {
+      await testState.db!
+        .prepare('DELETE FROM return_policies WHERE workspace_id = ? AND policy_version = ?')
+        .bind(actor.id, POLICY_VERSION)
+        .run();
+    } else if (scenario === 'policy-rules-change') {
+      await testState.db!
+        .prepare('UPDATE return_policies SET rules_json = ? WHERE workspace_id = ? AND policy_version = ?')
+        .bind('{}', actor.id, POLICY_VERSION)
+        .run();
+    } else if (scenario === 'new-policy-row') {
+      await testState.db!
+        .prepare(`INSERT INTO return_policies (workspace_id, policy_version, effective_at, rules_json)
+          VALUES (?, 'aam-returns-policy-v2', ?, '{}')`)
+        .bind(actor.id, new Date(baseTime.getTime() + 1_500).toISOString())
+        .run();
+    } else if (scenario === 'item-snapshot-change') {
+      await testState.db!
+        .prepare('UPDATE resolution_plans SET item_versions_json = ? WHERE workspace_id = ? AND plan_id = ?')
+        .bind('{}', actor.id, staged.plan.planId)
+        .run();
+    } else if (scenario === 'plan-content-change') {
+      await testState.db!
+        .prepare('UPDATE resolution_plans SET total_refund_minor = 1 WHERE workspace_id = ? AND plan_id = ?')
+        .bind(actor.id, staged.plan.planId)
+        .run();
+    } else if (scenario === 'action-content-change') {
+      await testState.db!
+        .prepare('UPDATE resolution_actions SET rationale = ? WHERE workspace_id = ? AND plan_id = ? AND item_id = ?')
+        .bind('Tampered rationale.', actor.id, staged.plan.planId, ITEM_IDS.jacket)
+        .run();
+    } else {
+      await testState.db!
+        .prepare('UPDATE resolution_plans SET plan_version = 2 WHERE workspace_id = ? AND plan_id = ?')
+        .bind(actor.id, staged.plan.planId)
+        .run();
+    }
+
+    await expect(repository.applyApprovedResolution(actor, {
+      planId: staged.plan.planId,
+      expectedPlanVersion: 1,
+      idempotencyKey: `apply:guard:${scenario}`,
+    }, { now: applyAt })).rejects.toMatchObject({ code: errorCode });
+    const itemState = await testState.db!
+      .prepare('SELECT COUNT(*) AS count FROM order_items WHERE workspace_id = ? AND return_status != ?')
+      .bind(actor.id, 'none')
+      .first<{ count: number }>();
+    const executionState = await testState.db!
+      .prepare('SELECT COUNT(*) AS count FROM resolution_executions WHERE workspace_id = ?')
       .bind(actor.id)
-      .all<{ detail: string }>();
-    expect(plan.results.some((row) => row.detail.includes('idx_intake_requests_queue'))).toBe(true);
+      .first<{ count: number }>();
+    expect(Number(itemState?.count)).toBe(0);
+    expect(Number(executionState?.count)).toBe(0);
+  });
+
+  it('keeps audit sequences unique, ordered, and free of raw identity/contact values', async () => {
+    const actor = principal('audit-sequence');
+    await repository.getOrder(actor, SYNTHETIC_ORDER_ID, { auditTool: 'get_order', now: baseTime });
+    const staged = await stage(actor);
+    await approve(actor, staged.plan.planId);
+    await repository.applyApprovedResolution(actor, {
+      planId: staged.plan.planId,
+      expectedPlanVersion: 1,
+      idempotencyKey: 'apply:audit:sequence',
+    }, { now: new Date(baseTime.getTime() + 2_000) });
+    const workspace = await repository.getWorkspace(actor, { now: new Date(baseTime.getTime() + 3_000) });
+    const sequences = workspace.auditEvents.map((event) => event.sequence);
+    expect(new Set(sequences).size).toBe(sequences.length);
+    expect(sequences).toEqual([...sequences].sort((a, b) => b - a));
+    expect(JSON.stringify(workspace.auditEvents)).not.toContain(`${actor.id}@example.test`);
+    expect(workspace.auditEvents.map((event) => event.eventType)).toEqual(expect.arrayContaining([
+      'order_read',
+      'resolution_plan_staged',
+      'resolution_plan_approved',
+      'resolution_applied',
+    ]));
+  });
+
+  it('resets the synthetic workspace idempotently for the same request key', async () => {
+    const actor = principal('reset-idempotent');
+    const staged = await stage(actor);
+    expect(staged.workspace.plans).toHaveLength(1);
+    const first = await repository.resetDemoWorkspace(actor, { idempotencyKey: 'reset:same:request' }, { now: baseTime });
+    const repeated = await repository.resetDemoWorkspace(actor, { idempotencyKey: 'reset:same:request' }, { now: baseTime });
+    expect(first).toMatchObject({ reset: true, workspace: { order: { orderVersion: 'order-v1' }, plans: [] } });
+    expect(repeated).toMatchObject({ reset: true, repeated: true, workspace: { order: { orderVersion: 'order-v1' }, plans: [] } });
+    const resetEvents = await testState.db!
+      .prepare("SELECT COUNT(*) AS count FROM demo_events WHERE workspace_id = ? AND event_key = ? AND event_type = 'demo_reset'")
+      .bind(actor.id, 'reset:reset:same:request')
+      .first<{ count: number }>();
+    expect(Number(resetEvents?.count)).toBe(1);
+  });
+
+  it('namespaces page-only demo idempotency keys by operation', async () => {
+    const actor = principal('demo-key-namespace');
+    await repository.makeOrderStale(actor, { idempotencyKey: 'shared-request-key' }, { now: baseTime });
+    const reset = await repository.resetDemoWorkspace(actor, { idempotencyKey: 'shared-request-key' }, {
+      now: new Date(baseTime.getTime() + 1_000),
+    });
+    expect(reset).toMatchObject({ reset: true, workspace: { order: { orderVersion: 'order-v1' } } });
+    expect(reset).not.toHaveProperty('repeated');
+    const events = await testState.db!
+      .prepare(`SELECT event_type FROM demo_events WHERE workspace_id = ? ORDER BY event_type`)
+      .bind(actor.id)
+      .all<{ event_type: string }>();
+    expect(events.results.map((event) => event.event_type)).toEqual(['demo_reset', 'stale_plan_test']);
+  });
+
+  it('creates explicit indexes for tenant, plan, action, execution, and audit lookups', async () => {
+    const actor = principal('index-proof');
+    await repository.getWorkspace(actor, { now: baseTime });
+    const indexes = await testState.db!
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%' ORDER BY name")
+      .all<{ name: string }>();
+    expect(indexes.results.map((row) => row.name)).toEqual(expect.arrayContaining([
+      'idx_shopper_workspaces_user',
+      'idx_orders_workspace_status',
+      'idx_order_items_order',
+      'idx_resolution_plans_status',
+      'idx_resolution_actions_plan',
+      'idx_resolution_executions_plan',
+      'idx_resolution_executions_idempotency',
+      'idx_resolution_audit_events_sequence',
+    ]));
   });
 });

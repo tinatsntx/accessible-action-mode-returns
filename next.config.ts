@@ -16,7 +16,7 @@ const contentSecurityPolicy = [
 function securityHeaders() {
   return [
     { key: 'Content-Security-Policy', value: contentSecurityPolicy },
-    { key: 'Permissions-Policy', value: 'camera=(), geolocation=(), microphone=(), payment=()' },
+    { key: 'Permissions-Policy', value: 'camera=(), geolocation=(), microphone=(), payment=(), tools=(self)' },
     { key: 'Referrer-Policy', value: 'no-referrer' },
     { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
     { key: 'X-Content-Type-Options', value: 'nosniff' },

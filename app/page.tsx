@@ -1,329 +1,616 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ApiFailure, AuditEvent, ClinicCapability, RecoveryBatch, WorkspaceSnapshot } from '@/lib/contracts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  ApiFailure,
+  AppliedResolution,
+  PreferredOutcome,
+  ResolutionIntent,
+  ResolutionPlan,
+  ReturnMethodPreference,
+  WorkspaceSnapshot,
+} from '@/lib/contracts';
+import { ITEM_IDS, SYNTHETIC_ORDER_ID } from '@/lib/policy';
+import { WEBMCP_TOOL_CONTRACTS } from '@/lib/tool-contracts';
 
-type ToolStatus = 'checking' | 'ready' | 'unsupported' | 'error';
-type Notice = { kind: 'success' | 'error'; message: string } | null;
+const demoRequest =
+  'Return the blue jacket. Exchange the running shoes for size 9 only if there is no additional cost; otherwise refund them. Keep the coffee maker. Use a free drop-off option. Do not submit anything until I approve it.';
 
-class ApiError extends Error {
-  constructor(readonly code: string, message: string) {
+type Notice = { kind: 'info' | 'success' | 'error'; title: string; detail: string };
+
+class PageApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly requiredAction: string,
+    readonly status: number,
+  ) {
     super(message);
   }
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    cache: 'no-store',
-  });
-  const payload = (await response.json()) as T | ApiFailure;
+function localActorId() {
+  const key = 'accessible-action-mode-local-actor';
+  const existing = window.sessionStorage.getItem(key);
+  if (existing) return existing;
+  const created = `local-${crypto.randomUUID()}`;
+  window.sessionStorage.setItem(key, created);
+  return created;
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('x-accessible-action-local-user-id', localActorId());
+  if (init.body) headers.set('content-type', 'application/json');
+  const response = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' });
+  const payload = await response.json() as T | ApiFailure;
   if (!response.ok) {
     const failure = payload as ApiFailure;
-    throw new ApiError(failure.error?.code ?? 'request_failed', failure.error?.message ?? 'The request failed.');
+    throw new PageApiError(
+      failure.error?.code ?? 'INTERNAL_ERROR',
+      failure.error?.message ?? 'The request could not be completed.',
+      failure.error?.requiredAction ?? 'Refresh the workspace and try again.',
+      response.status,
+    );
   }
   return payload as T;
 }
 
-function formatClock(iso: string) {
-  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date(iso));
+function money(value: string) {
+  return `$${value}`;
 }
 
-function formatDateTime(iso: string) {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+function dateTime(value: string | null) {
+  if (!value) return 'Not yet';
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(value));
 }
 
-function statusLabel(status: string) {
-  return status.replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase());
-}
-
-function eventTitle(event: AuditEvent) {
-  const labels: Record<string, string> = {
-    workspace_seeded: 'Synthetic workspace created',
-    queue_read: 'Agent read the recovery queue',
-    batch_read: 'Agent inspected a recovery batch',
-    recovery_plan_staged: 'Agent staged a recovery plan',
-    recovery_batch_approved: 'Staff approved the recovery batch',
-    recovery_batch_rejected: 'Staff rejected the recovery batch',
-    simulated_outreach_recorded: 'Simulated outreach recorded',
-    staff_review_staged: 'Request moved to staff review',
-    recovery_batch_applied: 'Agent applied the approved batch',
-    synthetic_inbound_completed: 'Synthetic intake completion received',
-    demo_reset: 'Staff reset the synthetic demo',
-    workflow_rejected: 'Workflow attempt rejected',
-  };
-  return labels[event.eventType] ?? statusLabel(event.eventType);
-}
-
-function actorLabel(actorId: string, currentActorId: string) {
-  return actorId === currentActorId ? 'Current signed-in staff' : `Actor ${actorId.slice(0, 8)}…`;
+function outcomeLabel(plan: ResolutionPlan['itemResolutions'][number]) {
+  if (plan.resolvedOutcome === 'refund') return `Refund ${money(plan.refundAmount)} to the masked payment method`;
+  if (plan.resolvedOutcome === 'exchange') return `Exchange for ${plan.exchangeVariantLabel} at ${money(plan.additionalCost)} additional cost`;
+  if (plan.resolvedOutcome === 'keep') return 'Keep this item with no change';
+  return plan.blockedReason ?? 'Blocked by merchant policy';
 }
 
 export default function Home() {
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [toolStatus, setToolStatus] = useState<ToolStatus>('checking');
-  const [notice, setNotice] = useState<Notice>(null);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [rejectionReason, setRejectionReason] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice>({
+    kind: 'info',
+    title: 'Loading your synthetic order',
+    detail: 'No real merchant data or payment credentials are used.',
+  });
+  const [toolState, setToolState] = useState<'checking' | 'registered' | 'unavailable' | 'error'>('checking');
+  const [requestText, setRequestText] = useState(demoRequest);
+  const [outcomes, setOutcomes] = useState<Record<string, PreferredOutcome>>({
+    [ITEM_IDS.jacket]: 'refund',
+    [ITEM_IDS.shoes]: 'exchange',
+    [ITEM_IDS.coffee]: 'keep',
+  });
+  const [shoeFallback, setShoeFallback] = useState<'refund' | 'keep' | 'none'>('refund');
+  const [maximumAdditionalCost, setMaximumAdditionalCost] = useState('0.00');
+  const [returnMethod, setReturnMethod] = useState<ReturnMethodPreference>('any_free_method');
+  const planHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  const acceptWorkspace = useCallback((next: WorkspaceSnapshot) => {
-    setWorkspace(next);
+  const latestPlan = workspace?.plans[0] ?? null;
+  const order = workspace?.order ?? null;
+  const optionsByItem = useMemo(
+    () => new Map(workspace?.options.optionsByItem.map((option) => [option.itemId, option]) ?? []),
+    [workspace?.options.optionsByItem],
+  );
+
+  const showError = useCallback((error: unknown) => {
+    if (error instanceof PageApiError) {
+      setNotice({ kind: 'error', title: error.code, detail: `${error.message} ${error.requiredAction}` });
+    } else {
+      setNotice({
+        kind: 'error',
+        title: 'INTERNAL_ERROR',
+        detail: 'The synthetic workflow could not complete that request. Refresh or reset the demo.',
+      });
+    }
   }, []);
 
-  const refresh = useCallback(async () => {
-    const next = await apiRequest<WorkspaceSnapshot>('/api/workspace');
-    acceptWorkspace(next);
-    return next;
-  }, [acceptWorkspace]);
-
   useEffect(() => {
-    void Promise.resolve()
-      .then(refresh)
-      .catch((error: unknown) => setLoadError(error instanceof Error ? error.message : 'The workspace could not load.'))
-      .finally(() => setLoading(false));
-  }, [refresh]);
+    let active = true;
+    apiRequest<WorkspaceSnapshot>('/api/workspace')
+      .then((snapshot) => {
+        if (active) {
+          setWorkspace(snapshot);
+          setNotice({
+            kind: 'info',
+            title: 'Ready to stage a plan',
+            detail: 'Review the structured choices. Nothing is submitted until the exact plan is approved on this page and then applied.',
+          });
+        }
+      })
+      .catch((error) => {
+        if (active) showError(error);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showError]);
 
+  const workspaceActorId = workspace?.viewer.actorId;
   useEffect(() => {
-    if (!document.modelContext) {
-      queueMicrotask(() => setToolStatus('unsupported'));
-      return;
+    if (!workspaceActorId) return;
+    const modelContext = document.modelContext;
+    if (!modelContext) {
+      const unavailable = window.setTimeout(() => setToolState('unavailable'), 0);
+      return () => window.clearTimeout(unavailable);
     }
 
     const controller = new AbortController();
-    const register = async () => {
-      const runToolCall = async <T,>(call: () => Promise<T>) => {
-        try {
-          return await call();
-        } catch (error) {
-          try {
-            acceptWorkspace(await apiRequest<WorkspaceSnapshot>('/api/workspace'));
-          } catch {
-            // Preserve the original operation failure when the follow-up refresh also fails.
-          }
-          if (error instanceof ApiError) throw new Error(`${error.code}: ${error.message}`);
-          throw error;
-        }
-      };
-      await Promise.all([
-        document.modelContext!.registerTool(
-          {
-            name: 'get_queue_summary',
-            title: 'Get queue summary',
-            description: 'Read the current synthetic Intake Rescue queue. Returns the queue revision, counts, exact missing administrative steps, and next policy-allowed actions. This is read-only and never contacts a patient.',
-            inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-            annotations: { readOnlyHint: true, untrustedContentHint: true },
-            execute: async () => {
-              const next = await apiRequest<WorkspaceSnapshot>('/api/workspace?audit=tool');
-              acceptWorkspace(next);
-              return { queueRevision: next.queueRevision, summary: next.summary, requests: next.requests, generatedAt: next.generatedAt, readOnly: true };
-            },
-          },
-          { signal: controller.signal },
-        ),
-        document.modelContext!.registerTool(
-          {
-            name: 'stage_recovery_plan',
-            title: 'Stage recovery plan',
-            description: 'Create a synthetic draft recovery batch for the current queue revision. Deterministic rules decide every proposed or blocked action. Staging does not approve, send, or apply anything.',
-            inputSchema: {
-              type: 'object',
-              properties: {
-                expectedQueueRevision: { type: 'string', description: 'The exact queueRevision returned by get_queue_summary.' },
-                requestIds: { type: 'array', minItems: 1, maxItems: 20, uniqueItems: true, items: { type: 'string' }, description: 'Optional fictional request IDs. Omit to evaluate all stalled requests.' },
-              },
-              required: ['expectedQueueRevision'],
-              additionalProperties: false,
-            },
-            annotations: { readOnlyHint: false, untrustedContentHint: true },
-            execute: async (rawInput) => {
-              const input = rawInput as { expectedQueueRevision: string; requestIds?: string[] };
-              const scope = input.requestIds?.slice().sort().join('_') || 'all';
-              const result = await runToolCall(() => apiRequest<{ batch: RecoveryBatch; workspace: WorkspaceSnapshot }>('/api/recovery', {
-                method: 'POST',
-                body: JSON.stringify({ operation: 'stage', expectedQueueRevision: input.expectedQueueRevision, requestIds: input.requestIds, idempotencyKey: `stage_${input.expectedQueueRevision}_${scope}` }),
-              }));
-              acceptWorkspace(result.workspace);
-              return { batch: result.batch, currentQueueRevision: result.workspace.queueRevision, stagedOnly: true, requiresPageApproval: true };
-            },
-          },
-          { signal: controller.signal },
-        ),
-        document.modelContext!.registerTool(
-          {
-            name: 'get_recovery_batch',
-            title: 'Get recovery batch',
-            description: 'Read one synthetic recovery batch, including proposed actions, blocked requests, policy rule IDs, previews, versions, and staff decision state.',
-            inputSchema: { type: 'object', properties: { batchId: { type: 'string', description: 'The recovery batch ID returned by stage_recovery_plan.' } }, required: ['batchId'], additionalProperties: false },
-            annotations: { readOnlyHint: true, untrustedContentHint: true },
-            execute: async (rawInput) => {
-              const input = rawInput as { batchId: string };
-              const result = await apiRequest<{ batch: RecoveryBatch; workspace: WorkspaceSnapshot }>(`/api/recovery?batchId=${encodeURIComponent(input.batchId)}`);
-              acceptWorkspace(result.workspace);
-              return { batch: result.batch, readOnly: true };
-            },
-          },
-          { signal: controller.signal },
-        ),
-        document.modelContext!.registerTool(
-          {
-            name: 'apply_approved_recovery_batch',
-            title: 'Apply approved recovery batch',
-            description: 'Apply an unchanged recovery batch after attributable staff approval on the ordinary page. Records simulated outreach or staff escalation only; no external communication occurs.',
-            inputSchema: {
-              type: 'object',
-              properties: {
-                batchId: { type: 'string', description: 'The approved recovery batch ID.' },
-                expectedBatchVersion: { type: 'integer', minimum: 1, description: 'The approved batch version.' },
-              },
-              required: ['batchId', 'expectedBatchVersion'],
-              additionalProperties: false,
-            },
-            annotations: { readOnlyHint: false, untrustedContentHint: true },
-            execute: async (rawInput) => {
-              const input = rawInput as { batchId: string; expectedBatchVersion: number };
-              const result = await runToolCall(() => apiRequest<{ batch: RecoveryBatch; appliedActions: number; workspace: WorkspaceSnapshot }>('/api/recovery', {
-                method: 'POST',
-                body: JSON.stringify({ operation: 'apply', batchId: input.batchId, expectedBatchVersion: input.expectedBatchVersion, idempotencyKey: `apply_${input.batchId}_${input.expectedBatchVersion}` }),
-              }));
-              acceptWorkspace(result.workspace);
-              return { batch: result.batch, appliedActions: result.appliedActions, simulatedOnly: true, queueRevision: result.workspace.queueRevision };
-            },
-          },
-          { signal: controller.signal },
-        ),
-      ]);
-      setToolStatus('ready');
+    let active = true;
+    const revealToolError = (error: unknown) => {
+      if (active) showError(error);
+      throw error;
+    };
+    const accept = <T extends { workspace?: WorkspaceSnapshot }>(payload: T) => {
+      if (active && payload.workspace) setWorkspace(payload.workspace);
+      return payload;
     };
 
-    register().catch(() => setToolStatus('error'));
-    return () => controller.abort();
-  }, [acceptWorkspace]);
+    const executeByName: Record<string, WebMCP.ToolExecuteCallback> = {
+      get_order: async (input, { signal }) => {
+        try {
+          const payload = accept(await apiRequest<{ order: WorkspaceSnapshot['order']; workspace: WorkspaceSnapshot }>(
+            `/api/order?orderId=${encodeURIComponent(String(input.orderId ?? ''))}&audit=tool`,
+            { signal },
+          ));
+          if (active) setNotice({ kind: 'success', title: 'Agent read the current order', detail: 'The ordinary page now reflects the same versioned order.' });
+          return payload.order;
+        } catch (error) {
+          return revealToolError(error);
+        }
+      },
+      get_return_exchange_options: async (input, { signal }) => {
+        try {
+          const payload = accept(await apiRequest<{ options: WorkspaceSnapshot['options']; workspace: WorkspaceSnapshot }>('/api/options', {
+            method: 'POST',
+            signal,
+            body: JSON.stringify(input),
+          }));
+          if (active) setNotice({ kind: 'success', title: 'Merchant options checked', detail: 'Eligibility, exchange inventory, fees, and deadlines are authoritative for this synthetic store.' });
+          return payload.options;
+        } catch (error) {
+          return revealToolError(error);
+        }
+      },
+      stage_resolution_plan: async (input, { signal }) => {
+        try {
+          const payload = accept(await apiRequest<{ plan: ResolutionPlan; workspace: WorkspaceSnapshot }>('/api/resolution', {
+            method: 'POST',
+            signal,
+            body: JSON.stringify({ operation: 'stage', ...input }),
+          }));
+          if (active) {
+            setNotice({ kind: 'success', title: 'Plan staged — not submitted', detail: 'Review the exact plan below. Approval remains an ordinary-page action.' });
+            window.setTimeout(() => planHeadingRef.current?.focus(), 0);
+          }
+          return payload.plan;
+        } catch (error) {
+          return revealToolError(error);
+        }
+      },
+      get_resolution_plan: async (input, { signal }) => {
+        try {
+          const payload = accept(await apiRequest<{ plan: ResolutionPlan; workspace: WorkspaceSnapshot }>(
+            `/api/resolution?planId=${encodeURIComponent(String(input.planId ?? ''))}&audit=tool`,
+            { signal },
+          ));
+          if (active) setNotice({ kind: 'success', title: 'Agent read the exact plan', detail: 'The tool and ordinary page are synchronized to the same plan version and approval state.' });
+          return payload.plan;
+        } catch (error) {
+          return revealToolError(error);
+        }
+      },
+      apply_approved_resolution: async (input, { signal }) => {
+        try {
+          const payload = accept(await apiRequest<{ result: AppliedResolution; workspace: WorkspaceSnapshot }>('/api/resolution', {
+            method: 'POST',
+            signal,
+            body: JSON.stringify({ operation: 'apply', ...input }),
+          }));
+          if (active) {
+            setNotice({ kind: 'success', title: 'Approved plan applied once', detail: 'The refund and exchange states below are simulated. No external merchant system was changed.' });
+            window.setTimeout(() => planHeadingRef.current?.focus(), 0);
+          }
+          return payload.result;
+        } catch (error) {
+          return revealToolError(error);
+        }
+      },
+    };
 
-  const runPageAction = useCallback(async (key: string, path: string, body: Record<string, unknown>, successMessage: string) => {
-    setBusyAction(key);
-    setNotice(null);
-    try {
-      const result = await apiRequest<{ workspace: WorkspaceSnapshot }>(path, {
-        method: 'POST',
-        headers: { 'x-intake-rescue-ui-action': 'page-control' },
-        body: JSON.stringify(body),
+    Promise.all(WEBMCP_TOOL_CONTRACTS.map((contract) => modelContext.registerTool({
+      name: contract.name,
+      title: contract.title,
+      description: contract.description,
+      inputSchema: contract.inputSchema,
+      annotations: contract.annotations,
+      execute: executeByName[contract.name],
+    }, { signal: controller.signal })))
+      .then(() => {
+        if (active) setToolState('registered');
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted && active) {
+          setToolState('error');
+          showError(error);
+        }
       });
-      acceptWorkspace(result.workspace);
-      setNotice({ kind: 'success', message: successMessage });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [showError, workspaceActorId]);
+
+  function buildIntents(): ResolutionIntent[] {
+    if (!order) return [];
+    return order.items.map((item) => {
+      const preferredOutcome = outcomes[item.itemId] ?? 'keep';
+      if (preferredOutcome === 'exchange') {
+        return {
+          itemId: item.itemId,
+          preferredOutcome,
+          exchangeVariantId: 'SHOES-SIZE-9',
+          fallbackOutcome: shoeFallback,
+          maximumAdditionalCost,
+        };
+      }
+      return { itemId: item.itemId, preferredOutcome };
+    });
+  }
+
+  async function runPageAction(label: string, action: () => Promise<void>) {
+    setBusy(label);
+    try {
+      await action();
     } catch (error) {
-      const message = error instanceof ApiError ? `${error.code}: ${error.message}` : 'The page action failed.';
-      setNotice({ kind: 'error', message });
+      showError(error);
     } finally {
-      setBusyAction(null);
+      setBusy(null);
     }
-  }, [acceptWorkspace]);
-
-  const latestBatch = workspace?.batches[0] ?? null;
-  const latestAppliedBatch = workspace?.batches.find((batch) => batch.status === 'applied') ?? null;
-  const completedEventId = workspace?.auditEvents.find((event) => event.eventType === 'synthetic_inbound_completed')?.entityId ?? null;
-  const completedInboundId = workspace?.requests.find(
-    (request) => request.id === completedEventId && request.status === 'ready_for_staff_review',
-  )?.id ?? null;
-  const inboundCandidate = useMemo(() => {
-    if (!workspace || !latestAppliedBatch || completedInboundId) return null;
-    const requestIds = latestAppliedBatch.actions.filter((action) => action.status === 'applied' && action.actionType !== 'manual_staff_review').map((action) => action.requestId);
-    return workspace.requests.find((request) => requestIds.includes(request.id) && request.status === 'stalled') ?? null;
-  }, [completedInboundId, latestAppliedBatch, workspace]);
-
-  const decideBatch = (decision: 'approve' | 'reject') => {
-    if (!latestBatch) return;
-    void runPageAction(
-      `${decision}-${latestBatch.id}`,
-      '/api/recovery',
-      { operation: decision, batchId: latestBatch.id, expectedBatchVersion: latestBatch.version, ...(decision === 'reject' ? { reason: rejectionReason } : {}) },
-      decision === 'approve' ? `Approved ${latestBatch.id}. The agent may now apply version ${latestBatch.version + 1}.` : `Rejected ${latestBatch.id}. No action can be applied.`,
-    );
-  };
-
-  const completeInbound = (requestId: string) => runPageAction(
-    `inbound-${requestId}`,
-    '/api/demo',
-    { operation: 'completeInbound', requestId, eventKey: `inbound_${requestId}_completion` },
-    `${requestId} is ready for staff review.`,
-  );
-
-  if (loading) {
-    return <main className="state-screen" aria-busy="true" aria-live="polite" role="status"><div className="loading-mark" aria-hidden="true">IR</div><h1>Opening the recovery workspace</h1><p>Loading the isolated synthetic queue and its audit history.</p></main>;
   }
 
-  if (loadError || !workspace) {
-    return <main className="state-screen" role="alert"><div className="loading-mark loading-mark--error" aria-hidden="true">!</div><h1>The recovery workspace could not open</h1><p>{loadError ?? 'A signed-in workspace is required.'}</p><button type="button" className="button button--primary" onClick={() => location.reload()}>Try again</button></main>;
+  function stageFromPage() {
+    if (!order) return;
+    void runPageAction('stage', async () => {
+      const payload = await apiRequest<{ plan: ResolutionPlan; workspace: WorkspaceSnapshot }>('/api/resolution', {
+        method: 'POST',
+        body: JSON.stringify({
+          operation: 'stage',
+          orderId: order.orderId,
+          expectedOrderVersion: order.orderVersion,
+          intents: buildIntents(),
+          preferredReturnMethod: returnMethod,
+        }),
+      });
+      setWorkspace(payload.workspace);
+      setNotice({ kind: 'success', title: 'Plan staged — not submitted', detail: 'The exact plan is ready for ordinary-page review and approval.' });
+      window.setTimeout(() => planHeadingRef.current?.focus(), 0);
+    });
   }
 
-  const can = (capability: ClinicCapability) => workspace.viewer.capabilities.includes(capability);
+  function decide(decision: 'approve' | 'reject') {
+    if (!latestPlan) return;
+    void runPageAction(decision, async () => {
+      const payload = await apiRequest<{ plan: ResolutionPlan; workspace: WorkspaceSnapshot }>('/api/resolution', {
+        method: 'POST',
+        headers: { 'x-accessible-action-ui-action': 'page-control' },
+        body: JSON.stringify({
+          operation: decision,
+          planId: latestPlan.planId,
+          expectedPlanVersion: latestPlan.planVersion,
+          ...(decision === 'reject' ? { reason: 'Shopper chose to revise the staged plan.' } : {}),
+        }),
+      });
+      setWorkspace(payload.workspace);
+      setNotice(decision === 'approve'
+        ? { kind: 'success', title: 'Exact plan approved on this page', detail: 'It is approved but not yet applied. The apply tool or page control will recheck every guard.' }
+        : { kind: 'info', title: 'Plan rejected', detail: 'Nothing was submitted. Stage a new plan whenever you are ready.' });
+      window.setTimeout(() => planHeadingRef.current?.focus(), 0);
+    });
+  }
+
+  function applyFromPage() {
+    if (!latestPlan) return;
+    void runPageAction('apply', async () => {
+      const payload = await apiRequest<{ result: AppliedResolution; workspace: WorkspaceSnapshot }>('/api/resolution', {
+        method: 'POST',
+        body: JSON.stringify({
+          operation: 'apply',
+          planId: latestPlan.planId,
+          expectedPlanVersion: latestPlan.planVersion,
+          idempotencyKey: `page:apply:${crypto.randomUUID()}`,
+        }),
+      });
+      setWorkspace(payload.workspace);
+      setNotice({
+        kind: 'success',
+        title: 'Approved plan applied once',
+        detail: `${payload.result.refundPending} refund pending; ${payload.result.exchangeReserved ?? 'no exchange'}; synthetic only.`,
+      });
+      window.setTimeout(() => planHeadingRef.current?.focus(), 0);
+    });
+  }
+
+  function runDemoOperation(operation: 'makeStale' | 'reset') {
+    void runPageAction(operation, async () => {
+      const payload = await apiRequest<{ workspace: WorkspaceSnapshot }>('/api/demo', {
+        method: 'POST',
+        headers: { 'x-accessible-action-ui-action': 'page-control' },
+        body: JSON.stringify({ operation, idempotencyKey: `page:${operation}:${crypto.randomUUID()}` }),
+      });
+      setWorkspace(payload.workspace);
+      setNotice(operation === 'reset'
+        ? { kind: 'success', title: 'Synthetic demo reset', detail: 'Order AAM-2048 is back to its original three delivered items.' }
+        : { kind: 'info', title: 'Order version changed', detail: 'The staged plan is now visibly stale and cannot be approved or applied.' });
+      window.setTimeout(() => planHeadingRef.current?.focus(), 0);
+    });
+  }
+
+  const canApprove = latestPlan?.status === 'staged' && latestPlan.blockedItems.length === 0;
+  const canReject = latestPlan?.status === 'staged';
+  const canApply = latestPlan?.status === 'approved' || latestPlan?.status === 'applied';
+  const isStaleable = latestPlan?.status === 'staged' || latestPlan?.status === 'approved';
 
   return (
     <>
-    <a className="skip-link" href="#main-content">Skip to recovery workspace</a>
-    <main className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="#queue" aria-label="Intake Rescue home"><span className="brand-mark" aria-hidden="true">IR</span><span><strong>Intake Rescue</strong><small>Synthetic recovery workspace</small></span></a>
-        <div className="topbar-actions"><span className="viewer-label">{workspace.clinic.name} · {statusLabel(workspace.viewer.role)} · {workspace.viewer.displayName}</span><div className={`tool-pill tool-pill--${toolStatus}`} role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true" />{toolStatus === 'ready' && '4 WebMCP tools ready'}{toolStatus === 'checking' && 'Registering site tools'}{toolStatus === 'unsupported' && 'Ordinary page mode'}{toolStatus === 'error' && 'Tool registration needs attention'}</div></div>
+      <a className="skip-link" href="#main-content">Skip to your return</a>
+      <header className="site-header">
+        <a className="brand" href="#main-content" aria-label="Morrow and Pine order returns">
+          <span className="brand-mark" aria-hidden="true">M·P</span>
+          <span><strong>Morrow &amp; Pine</strong><small>Accessible Action Mode</small></span>
+        </a>
+        <div className="header-meta">
+          <span className="signed-in">{workspace ? `Signed in · ${workspace.viewer.displayName}` : 'Connecting securely'}</span>
+          <span className={`tool-status tool-status--${toolState}`}>
+            <span aria-hidden="true" />
+            {toolState === 'registered' ? '5 agent tools ready' : toolState === 'unavailable' ? 'Ordinary page mode' : toolState === 'error' ? 'Tool registration issue' : 'Checking agent tools'}
+          </span>
+        </div>
       </header>
 
-      <section className="workspace" id="queue">
-        <aside className="sidebar" aria-label="Workspace navigation">
-          <div><p className="eyebrow">Workspace</p><nav><a className="nav-link nav-link--active" href="#queue"><span aria-hidden="true">◎</span> Recovery queue<b>{workspace.summary.stalledRequests}</b></a><a className="nav-link" href="#review"><span aria-hidden="true">◇</span> Review batch</a><a className="nav-link" href="#activity"><span aria-hidden="true">↗</span> Activity</a></nav></div>
-          <div className="scope-note"><span>Pilot boundary</span><strong>Synthetic records only</strong><p>Clinic role: {statusLabel(workspace.viewer.role)}. Applying a batch records a simulation. It never contacts a person or external system.</p></div>
-        </aside>
+      <main id="main-content" className="page-shell" tabIndex={-1}>
+        <section className="intro" aria-labelledby="page-title">
+          <div>
+            <p className="eyebrow">Order {order?.orderId ?? SYNTHETIC_ORDER_ID} · {order?.status === 'resolution_applied' ? 'Resolution applied' : 'Delivered'}</p>
+            <h1 id="page-title">Say what should happen.</h1>
+            <p className="lede">Describe the outcome once. The store checks what is allowed, shows one exact plan, and waits for your approval.</p>
+          </div>
+          <p className="principle"><span>How control works</span>The agent understands. The store decides what is allowed. You approve.</p>
+        </section>
 
-        <div className="content" id="main-content" tabIndex={-1}>
-          {notice && <div className={`notice notice--${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}><strong>{notice.kind === 'success' ? 'Recorded' : 'Not completed'}</strong><span>{notice.message}</span><button type="button" aria-label="Dismiss notice" onClick={() => setNotice(null)}>×</button></div>}
-          <div className="intro-row"><div><p className="eyebrow">Queue revision {workspace.queueRevision}</p><h1>Recover the queue</h1><p className="lede">Turn stalled synthetic intake requests into an explainable, staff-approved recovery plan—without giving the agent approval authority.</p></div><div className="principle"><span>Operating principle</span><p>The agent organizes. Deterministic rules govern. Staff decides.</p></div></div>
-          {toolStatus === 'unsupported' && <div className="browser-note" role="note"><strong>The page is fully usable here.</strong><span>Open it in ChatGPT&apos;s in-app browser to let the agent discover and invoke the four WebMCP tools.</span></div>}
+        {toolState === 'unavailable' && (
+          <section className="mode-banner" aria-label="WebMCP compatibility">
+            <strong>Agent tools are not available in this browser.</strong>
+            <span>The complete structured workflow still works with the controls below.</span>
+          </section>
+        )}
 
-          <section className="summary-grid" aria-label="Queue summary">
-            <article><span>Stalled requests</span><strong>{workspace.summary.stalledRequests}</strong><small>Past the 24-hour threshold</small></article>
-            <article><span>Ready for staff review</span><strong>{workspace.summary.readyForStaffReview}</strong><small>All intake steps complete</small></article>
-            <article><span>Waiting on staff</span><strong>{workspace.summary.waitingOnStaff}</strong><small>Human attention required</small></article>
-            <article><span>Oldest stalled</span><strong>{workspace.summary.oldestStalledHours}h</strong><small>Fictional request age</small></article>
+        <section className="request-card" aria-labelledby="request-heading">
+          <div className="step-number" aria-hidden="true">1</div>
+          <div className="request-copy">
+            <p className="eyebrow">Start with your words</p>
+            <h2 id="request-heading">What would you like to do?</h2>
+            <label className="sr-only" htmlFor="shopper-request">Return and exchange request</label>
+            <textarea
+              id="shopper-request"
+              value={requestText}
+              onChange={(event) => setRequestText(event.target.value)}
+              rows={4}
+              disabled={loading}
+            />
+            <p className="field-help">The agent can use this request with the registered tools. For ordinary page mode, the exact structured choices below are the source of truth.</p>
+          </div>
+          <button className="button button--primary" type="button" onClick={stageFromPage} disabled={!order || Boolean(busy)}>
+            {busy === 'stage' ? 'Staging…' : 'Stage review plan'}
+          </button>
+        </section>
+
+        <section className="choice-panel" aria-labelledby="choices-heading">
+          <div className="panel-heading">
+            <div><p className="eyebrow">Exact structured choices</p><h2 id="choices-heading">Review each item before staging</h2></div>
+            <span className="quiet-badge">Policy {workspace?.options.policyVersion ?? 'loading'}</span>
+          </div>
+          <div className="choice-grid">
+            {(order?.items ?? []).map((item) => {
+              const option = optionsByItem.get(item.itemId);
+              const canExchange = Boolean(option?.exchangeVariants.length);
+              return (
+                <fieldset className="item-choice" key={item.itemId} disabled={Boolean(busy)}>
+                  <legend>{item.title}</legend>
+                  <span>{item.variantTitle} · {money(item.unitPrice)}</span>
+                  <label htmlFor={`outcome-${item.itemId}`}>Requested outcome</label>
+                  <select
+                    id={`outcome-${item.itemId}`}
+                    value={outcomes[item.itemId] ?? 'keep'}
+                    onChange={(event) => setOutcomes((current) => ({ ...current, [item.itemId]: event.target.value as PreferredOutcome }))}
+                  >
+                    <option value="refund">Refund</option>
+                    {canExchange && <option value="exchange">Exchange</option>}
+                    <option value="keep">Keep</option>
+                  </select>
+                  <small>{option?.eligible ? `Returnable until ${dateTime(option.deadline)}` : option?.blockedReason ?? 'Checking eligibility'}</small>
+                  {item.itemId === ITEM_IDS.shoes && outcomes[item.itemId] === 'exchange' && (
+                    <div className="exchange-fields">
+                      <label htmlFor="shoe-variant">Exchange variant</label>
+                      <select id="shoe-variant" value="SHOES-SIZE-9" disabled>
+                        <option value="SHOES-SIZE-9">Stone · Size 9 · $0.00</option>
+                      </select>
+                      <label htmlFor="shoe-cap">Maximum additional cost</label>
+                      <input
+                        id="shoe-cap"
+                        inputMode="decimal"
+                        pattern="^(0|[1-9]\\d{0,5})\\.\\d{2}$"
+                        value={maximumAdditionalCost}
+                        onChange={(event) => setMaximumAdditionalCost(event.target.value)}
+                      />
+                      <label htmlFor="shoe-fallback">If unavailable or above the limit</label>
+                      <select id="shoe-fallback" value={shoeFallback} onChange={(event) => setShoeFallback(event.target.value as typeof shoeFallback)}>
+                        <option value="refund">Refund instead</option>
+                        <option value="keep">Keep instead</option>
+                        <option value="none">Block the plan</option>
+                      </select>
+                    </div>
+                  )}
+                </fieldset>
+              );
+            })}
+            {!order && <p className="loading-copy">Loading the synthetic order…</p>}
+          </div>
+          <div className="method-row">
+            <label htmlFor="return-method">Preferred return method</label>
+            <select id="return-method" value={returnMethod} onChange={(event) => setReturnMethod(event.target.value as ReturnMethodPreference)} disabled={Boolean(busy)}>
+              <option value="any_free_method">Any free method</option>
+              <option value="free_dropoff">Free QR drop-off</option>
+              <option value="mail">Prepaid mail · $6.00 fee</option>
+            </select>
+          </div>
+        </section>
+
+        <div className="work-grid">
+          <section className="panel" aria-labelledby="order-heading">
+            <div className="panel-heading">
+              <div><p className="eyebrow">Your order</p><h2 id="order-heading">{order ? `${order.items.length} delivered items` : 'Loading order'}</h2></div>
+              <span className="quiet-badge">{order?.maskedRefundDestination ?? 'Masked payment only'}</span>
+            </div>
+            <ul className="item-list">
+              {(order?.items ?? []).map((item, index) => (
+                <li key={item.itemId}>
+                  <span className={`product-mark product-mark--${index + 1}`} aria-hidden="true">{index === 0 ? 'J' : index === 1 ? 'S' : 'C'}</span>
+                  <div><strong>{item.title}</strong><span>{item.variantTitle}</span><small>{item.itemId} · {item.itemVersion}</small></div>
+                  <span className="item-price"><strong>{money(item.unitPrice)}</strong><small>{item.returnStatus === 'none' ? 'Returnable' : item.returnStatus.replace('_', ' ')}</small></span>
+                </li>
+              ))}
+            </ul>
           </section>
 
-          <section className="queue-card" aria-labelledby="intake-requests-heading">
-            <div className="section-heading"><div><p className="eyebrow">Durable D1 state</p><h2 id="intake-requests-heading">Intake requests</h2></div><span>{workspace.summary.totalRequests} fictional records</span></div>
-            {workspace.requests.length === 0 ? <div className="empty-panel"><strong>No requests in this workspace</strong><p>{can('reset') ? 'Use reset to restore the synthetic demonstration.' : 'Ask a clinic owner to restore the synthetic demonstration.'}</p></div> : (
-              <div className="table-wrap" role="region" aria-label="Intake requests table" tabIndex={0}><table><caption className="sr-only">Synthetic intake requests, their current state, missing step, outreach history, and next policy-allowed action.</caption><thead><tr><th>Request</th><th>Status</th><th>Waiting</th><th>Missing step</th><th>Last outreach</th><th>Next allowed action</th><th>History</th></tr></thead><tbody>
-                {workspace.requests.map((request) => {
-                  const history = workspace.auditEvents.filter((event) => event.entityId === request.id);
-                  return <tr key={request.id}><td><strong>{request.id}</strong><small>Version {request.version} · fictional</small></td><td><span className={`status-badge status-badge--${request.status}`}>{statusLabel(request.status)}</span></td><td>{request.ageHours === null ? '—' : <span className="age-badge">{request.ageHours}h</span>}</td><td>{request.missingStep ?? 'Complete'}</td><td>{request.lastOutreach}</td><td>{request.nextAllowedAction}</td><td><details className="history-popover"><summary>{history.length} events</summary><div>{history.length === 0 ? <p>No request-specific events yet.</p> : history.map((event) => <p key={event.id}><strong>{eventTitle(event)}</strong><time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time></p>)}</div></details></td></tr>;
-                })}
-              </tbody></table></div>
-            )}
-          </section>
-
-          <section className="review-card" id="review">
-            <div className="section-heading"><div><p className="eyebrow">Human decision surface</p><h2>Recovery batch review</h2></div>{latestBatch && <span className={`batch-status batch-status--${latestBatch.status}`}>{statusLabel(latestBatch.status)}</span>}</div>
-            {!latestBatch ? <div className="empty-panel empty-panel--review"><div className="activity-icon" aria-hidden="true">◇</div><div><strong>No recovery batch staged</strong><p>Ask ChatGPT to get the queue summary, then stage a recovery plan using that queue revision.</p></div></div> : (
-              <div className="batch-layout">
-                <div className="batch-summary"><p className="eyebrow">{latestBatch.id}</p><h3>{latestBatch.proposedCount} proposed · {latestBatch.blockedCount} blocked</h3><dl><div><dt>Policy</dt><dd>{latestBatch.policyVersion}</dd></div><div><dt>Batch version</dt><dd>{latestBatch.version}</dd></div><div><dt>Queue captured</dt><dd>{latestBatch.queueRevision}</dd></div><div><dt>Created</dt><dd>{formatDateTime(latestBatch.createdAt)}</dd></div></dl>
-                  {latestBatch.status === 'draft' && (can('decide') ? <div className="decision-panel"><label htmlFor="rejection-reason">Optional rejection reason</label><input id="rejection-reason" aria-describedby="decision-help" value={rejectionReason} maxLength={400} onChange={(event) => setRejectionReason(event.target.value)} placeholder="What should change?"/><div className="decision-actions"><button type="button" className="button button--primary" disabled={Boolean(busyAction) || latestBatch.proposedCount === 0} onClick={() => decideBatch('approve')}>{busyAction === `approve-${latestBatch.id}` ? 'Approving…' : 'Approve batch'}</button><button type="button" className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => decideBatch('reject')}>{busyAction === `reject-${latestBatch.id}` ? 'Rejecting…' : 'Reject'}</button></div><p id="decision-help">Only this ordinary page can record the staff decision. No approval WebMCP tool exists.</p></div> : <div className="decision-record"><strong>Read-only clinic role</strong><p>An owner or intake staff member must approve or reject this batch.</p></div>)}
-                  {latestBatch.status !== 'draft' && <div className={`decision-record decision-record--${latestBatch.status}`}><strong>{statusLabel(latestBatch.status)}</strong><p>{latestBatch.status === 'approved' && `Approved by ${actorLabel(latestBatch.approvedBy!, workspace.viewer.actorId)}. Ask the agent to apply batch version ${latestBatch.version}.`}{latestBatch.status === 'rejected' && `Rejected by ${actorLabel(latestBatch.rejectedBy!, workspace.viewer.actorId)}${latestBatch.rejectionReason ? `: ${latestBatch.rejectionReason}` : '.'}`}{latestBatch.status === 'applied' && `Applied once at ${formatDateTime(latestBatch.appliedAt!)}. All recorded actions were simulated.`}</p></div>}
+          <section className="panel plan-panel" aria-labelledby="plan-heading">
+            <div className="panel-heading">
+              <div><p className="eyebrow">Your exact plan</p><h2 id="plan-heading" ref={planHeadingRef} tabIndex={-1}>Review before anything happens</h2></div>
+              <span className={`status-badge status-badge--${latestPlan?.status ?? 'waiting'}`}>
+                {!latestPlan ? 'No plan staged' : latestPlan.status === 'applied' ? 'Applied once · synthetic' : latestPlan.status === 'approved' ? 'Approved · not applied' : latestPlan.status === 'staged' ? 'Not submitted' : latestPlan.status}
+              </span>
+            </div>
+            {latestPlan ? (
+              <>
+                <div className="plan-meta">
+                  <span>{latestPlan.planId}</span>
+                  <span>{latestPlan.planVersion}</span>
+                  <span>Based on {latestPlan.expectedOrderVersion}</span>
+                  <span>Policy {latestPlan.policyVersion}</span>
+                  <span>Expires {dateTime(latestPlan.expiresAt)}</span>
                 </div>
-                <ol className="action-list">{latestBatch.actions.map((action) => <li key={action.id} className={action.status === 'blocked' ? 'action-item action-item--blocked' : 'action-item'}><div className="action-state" aria-hidden="true">{action.status === 'blocked' ? '×' : action.status === 'applied' ? '✓' : '→'}</div><div><div className="action-heading"><strong>{action.requestId}</strong><code>{action.ruleId}</code><span>{statusLabel(action.status)}</span></div><p>{action.rationale}</p>{action.preview && <blockquote>{action.preview}</blockquote>}{action.blockedReason && <small>{action.blockedReason}</small>}</div></li>)}</ol>
+                <ol className="plan-list">
+                  {latestPlan.itemResolutions.map((item) => (
+                    <li key={item.itemId} className={item.resolvedOutcome === 'blocked' ? 'plan-item--blocked' : undefined}>
+                      <span aria-hidden="true">{item.resolvedOutcome === 'refund' ? '↩' : item.resolvedOutcome === 'exchange' ? '↔' : item.resolvedOutcome === 'keep' ? '✓' : '!'}</span>
+                      <div>
+                        <strong>{item.title}</strong>
+                        <p>{outcomeLabel(item)}</p>
+                        <small>
+                          {item.policyRuleIds.join(' · ')}
+                          {optionsByItem.get(item.itemId)?.deadline
+                            ? ` · Deadline ${dateTime(optionsByItem.get(item.itemId)?.deadline ?? null)}`
+                            : ''}
+                          {item.fee !== '0.00' ? ` · Fee ${money(item.fee)}` : ''}
+                        </small>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <dl className="totals">
+                  <div><dt>Return method</dt><dd>{latestPlan.returnMethod?.label ?? 'None'}</dd></div>
+                  <div><dt>Fees</dt><dd>{latestPlan.fees.length ? latestPlan.fees.map((fee) => `${fee.label}: ${money(fee.amount)}`).join(', ') : 'None'}</dd></div>
+                  <div><dt>Total refund</dt><dd>{money(latestPlan.totalRefund)}</dd></div>
+                  <div><dt>Additional cost</dt><dd>{money(latestPlan.totalAdditionalCost)}</dd></div>
+                  <div><dt>Refund destination</dt><dd>{order?.maskedRefundDestination}</dd></div>
+                </dl>
+                <section className="plan-diff" aria-labelledby={`diff-${latestPlan.planId}`}>
+                  <h3 id={`diff-${latestPlan.planId}`}>Exact before-and-after review</h3>
+                  <dl>
+                    {latestPlan.exactDiff.map((diff) => (
+                      <div key={diff.itemId}>
+                        <dt>{latestPlan.itemResolutions.find((item) => item.itemId === diff.itemId)?.title ?? diff.itemId}</dt>
+                        <dd><span>Before: {diff.before}</span><span>After: {diff.after}</span></dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+                {latestPlan.blockedItems.length > 0 && (
+                  <div className="blocked-note"><strong>Approval unavailable</strong><span>{latestPlan.blockedItems.map((item) => item.reason).join(' ')}</span></div>
+                )}
+                <div className="approval-note">
+                  <strong>Approval stays on this page.</strong>
+                  <span>{latestPlan.approvalStatus === 'approved' ? `Approved by ${latestPlan.approvedByMasked} at ${dateTime(latestPlan.approvedAt)}.` : 'The agent can prepare and explain this plan. Only you can approve it.'}</span>
+                </div>
+                <div className="button-row">
+                  <button className="button button--primary" type="button" onClick={() => decide('approve')} disabled={!canApprove || Boolean(busy)}>{busy === 'approve' ? 'Approving…' : 'Approve exact plan'}</button>
+                  <button className="button button--secondary" type="button" onClick={() => decide('reject')} disabled={!canReject || Boolean(busy)}>{busy === 'reject' ? 'Rejecting…' : 'Reject and revise'}</button>
+                  <button className="button button--ink" type="button" onClick={applyFromPage} disabled={!canApply || Boolean(busy)}>{busy === 'apply' ? 'Applying…' : latestPlan.status === 'applied' ? 'Try duplicate apply' : 'Apply approved plan'}</button>
+                </div>
+              </>
+            ) : (
+              <div className="empty-plan">
+                <span aria-hidden="true">◎</span>
+                <strong>No return or exchange has been staged.</strong>
+                <p>Review the structured choices, then stage one exact plan. This panel will show the complete before-and-after diff.</p>
               </div>
             )}
           </section>
-
-          <section className="demo-card" aria-label="Synthetic demo controls">
-            <div><p className="eyebrow">UI-only demonstration controls</p><h2>Complete the recovery story</h2><p>{inboundCandidate ? `A simulated recovery action exists for ${inboundCandidate.id}. Record its fictional intake completion to move it forward.` : completedInboundId ? `${completedInboundId} is ready for staff review. Replay the same event to prove duplicate rejection.` : 'Apply an approved batch first. Then a synthetic inbound completion becomes available here.'}</p></div>
-            <div className="demo-actions">{can('complete_inbound') && inboundCandidate && <button type="button" className="button button--primary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(inboundCandidate.id)}>{busyAction === `inbound-${inboundCandidate.id}` ? 'Recording…' : `Complete ${inboundCandidate.id}`}</button>}{can('complete_inbound') && !inboundCandidate && completedInboundId && <button type="button" className="button button--secondary" disabled={Boolean(busyAction)} onClick={() => void completeInbound(completedInboundId)}>Replay inbound event</button>}{can('reset') && <button type="button" className="button button--quiet" disabled={Boolean(busyAction)} onClick={() => void runPageAction('reset', '/api/demo', { operation: 'reset', idempotencyKey: `reset_${workspace.queueRevision}` }, 'The isolated synthetic workspace was restored.')}>{busyAction === 'reset' ? 'Resetting…' : 'Reset demo'}</button>}{!can('complete_inbound') && <span className="viewer-label">Read-only role</span>}</div>
-          </section>
-
-          <section className="activity-card" id="activity" aria-labelledby="activity-heading">
-            <div className="section-heading"><div><p className="eyebrow">Shared durable state</p><h2 id="activity-heading">Activity timeline</h2></div><span aria-live="polite" aria-atomic="true">{workspace.auditEvents.length} recent events</span></div>
-            {workspace.auditEvents.length === 0 ? <div className="empty-panel"><strong>No activity yet</strong><p>Agent and page actions will appear here.</p></div> : <ol className="activity-list">{workspace.auditEvents.map((event) => <li key={event.id}><div className={`activity-icon ${event.eventType.includes('rejected') ? 'activity-icon--blocked' : 'activity-icon--success'}`} aria-hidden="true">{event.eventType.includes('rejected') ? '×' : '✓'}</div><div><strong>{eventTitle(event)}</strong><p>{event.toolName ? <><code>{event.toolName}</code> · </> : null}{actorLabel(event.actorId, workspace.viewer.actorId)}{event.entityId ? ` · ${event.entityId}` : ''}{typeof event.details.code === 'string' ? ` · ${event.details.code}` : ''}</p></div><time dateTime={event.createdAt}>{formatClock(event.createdAt)}</time></li>)}</ol>}
-          </section>
         </div>
-      </section>
-    </main>
+
+        <section className={`notice notice--${notice.kind}`} aria-live="polite" role={notice.kind === 'error' ? 'alert' : 'status'}>
+          <strong>{notice.title}</strong><span>{notice.detail}</span>
+        </section>
+
+        <div className="lower-grid">
+          <section className="panel activity-panel" aria-labelledby="activity-heading">
+            <div className="panel-heading">
+              <div><p className="eyebrow">Auditable by design</p><h2 id="activity-heading">Recent workspace activity</h2></div>
+              <span className="quiet-badge">Newest first</span>
+            </div>
+            {workspace?.auditEvents.length ? (
+              <ol className="activity-list">
+                {workspace.auditEvents.slice(0, 8).map((event) => (
+                  <li key={event.eventId}>
+                    <span className={`event-dot event-dot--${event.outcome}`} aria-hidden="true" />
+                    <div><strong>{event.eventType.replaceAll('_', ' ')}</strong><span>{event.toolName ? `${event.toolName} · ` : ''}{event.actorLabel}</span></div>
+                    <time dateTime={event.createdAt}>{dateTime(event.createdAt)}</time>
+                  </li>
+                ))}
+              </ol>
+            ) : <p className="loading-copy">Activity appears here as the workflow runs.</p>}
+          </section>
+
+          <aside className="demo-panel" aria-labelledby="demo-heading">
+            <p className="eyebrow">Safe test controls</p>
+            <h2 id="demo-heading">Prove the guards</h2>
+            <p>These ordinary-page controls change only this signed-in shopper’s synthetic workspace.</p>
+            <button className="button button--secondary" type="button" onClick={() => runDemoOperation('makeStale')} disabled={!isStaleable || Boolean(busy)}>{busy === 'makeStale' ? 'Changing…' : 'Make current plan stale'}</button>
+            <button className="button button--secondary" type="button" onClick={() => runDemoOperation('reset')} disabled={Boolean(busy)}>{busy === 'reset' ? 'Resetting…' : 'Reset synthetic demo'}</button>
+          </aside>
+        </div>
+
+        <section className="safety-strip" aria-label="Synthetic demonstration boundary">
+          <span aria-hidden="true">◎</span>
+          <div><strong>Safe synthetic demonstration</strong><p>This experience uses a fictional store, shopper, and order. It cannot issue a real refund, reserve real inventory, buy a shipping label, or contact a merchant.</p></div>
+        </section>
+      </main>
     </>
   );
 }

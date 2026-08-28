@@ -76,6 +76,86 @@ Use synthetic data for the reliable public demo. Attempt an authorized Shopify d
 
 The challenge entry must remain testable even when credentials or platform configuration are unavailable. The post-hackathon path must still be concrete.
 
+## 2026-08-28 — Freeze the external workflow contract
+
+### Decision
+
+Use string versions (`order-v1`, `plan-v1`) at the HTTP and WebMCP boundary, positive integers in D1, idempotency keys of 8–128 safe characters, and uppercase public error codes.
+
+### Reason
+
+This reconciles the tool contract with storage-friendly optimistic concurrency and gives tests one stable, human-readable external contract.
+
+## 2026-08-28 — Staging has no client idempotency key
+
+### Decision
+
+Keep `stage_resolution_plan` exactly as specified, without adding an undeclared idempotency key. Each valid stage call creates a new reviewable proposal. The ordinary page shows the newest plan, and only one unchanged, approved plan can be applied.
+
+### Reason
+
+The source contract has no stage key. Adding one would silently change the five-tool interface. Exactly-once behavior is mandatory at consequential apply, where a required idempotency key and unique execution ledger enforce it.
+
+## 2026-08-28 — One deterministic free-method default
+
+### Decision
+
+If `preferredReturnMethod` is omitted, staging uses `any_free_method`, selecting the free QR drop-off when available. A blocked item may be recorded in a staged proposal for explanation, but a plan with blocked items cannot be approved or applied.
+
+### Reason
+
+This preserves a useful review artifact while keeping policy failures visible and fail-closed.
+
+## 2026-08-28 — Duplicate apply is a visible rejection
+
+### Decision
+
+Both a repeated idempotency key and a different key against an already applied plan return `DUPLICATE_EXECUTION`. Neither path returns success or creates a second effect.
+
+### Reason
+
+The visible rejection is easier to audit and matches the evaluation journey while retaining exactly-once semantics.
+
+## 2026-08-28 — Historical migrations remain upgrade-safe
+
+### Decision
+
+Retain migrations `0000`–`0003` as immutable Intake Rescue history. Migration `0004` only adds the returns domain and uses `resolution_audit_events` because the historical schema already owns `audit_events`. Runtime services read and write only the new domain tables.
+
+### Reason
+
+Rewriting already-applied migrations can corrupt existing D1 journals. A fresh-migration test inserts a legacy sentinel, applies the new migration, and executes the complete returns workflow to prove compatibility.
+
+## 2026-08-28 — Reset is page-only and same-key idempotent
+
+### Decision
+
+The synthetic reset and stale-state controls are ordinary-page operations protected by the same-origin page marker. Repeating the same reset key returns the reset state without a second reset event.
+
+### Reason
+
+Demo controls must not enlarge agent authority, and retrying a lost reset response should be safe.
+
+## 2026-08-28 — Fail closed on policy and plan-content drift
+
+### Decision
+
+All workspace/options/plan reads require the one expected persisted synthetic policy snapshot. Approval and apply recalculate the plan, then their atomic D1 guards compare the immutable plan row and every action row as compact JSON values before committing. Demo idempotency keys are namespaced by operation, and unknown persisted item states fail with `DATA_INTEGRITY_ERROR`.
+
+### Reason
+
+A plan shown to the shopper must be the exact plan later approved and applied. Policy rows, non-action item versions, plan contents, or action contents changing between validation and commit must fail closed with no partial effect.
+
+## 2026-08-28 — Private proof precedes public submission work
+
+### Decision
+
+Keep the repository and Site private during implementation. License choice, public visibility, real Shopify credentials or effects, video publication, and Devpost submission remain separate owner gates.
+
+### Reason
+
+The final challenge requirements do not grant authority to publish unfinished work or enable consequential integrations.
+
 ## Rejected directions
 
 - Intake Rescue unchanged

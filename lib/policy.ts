@@ -1,133 +1,310 @@
-import type { IntakeRequest, PolicyDecision, RecoveryActionType } from './contracts';
+import type {
+  BlockedItem,
+  DropOffOption,
+  ExactDiff,
+  Fee,
+  ItemResolution,
+  Order,
+  ResolutionIntent,
+  ReturnExchangeOptions,
+  ReturnMethodPreference,
+} from './contracts';
 
-export const POLICY_VERSION = 'intake-recovery-v1';
-export const STALL_THRESHOLD_HOURS = 24;
-export const REMINDER_COOLDOWN_HOURS = 48;
+export const POLICY_VERSION = 'aam-returns-policy-v1';
+export const PLAN_TTL_MS = 15 * 60 * 1000;
+export const SYNTHETIC_ORDER_ID = 'AAM-2048';
+export const ITEM_IDS = {
+  jacket: 'ITEM-JACKET',
+  shoes: 'ITEM-SHOES',
+  coffee: 'ITEM-COFFEE',
+} as const;
 
-const reminderByMissingStep: Record<string, RecoveryActionType> = {
-  'Registration form': 'registration_reminder',
-  'Insurance images': 'insurance_document_reminder',
-  'Scheduling preferences': 'scheduling_reminder',
-};
-
-const actionLabel: Record<RecoveryActionType, string> = {
-  registration_reminder: 'Stage registration-form reminder',
-  insurance_document_reminder: 'Stage insurance-document reminder',
-  scheduling_reminder: 'Stage scheduling-preferences reminder',
-  manual_staff_review: 'Escalate for direct staff review',
-};
-
-function hoursBetween(later: Date, earlierIso: string) {
-  return Math.max(0, (later.getTime() - new Date(earlierIso).getTime()) / 3_600_000);
+export function formatMoney(minor: number) {
+  return `$${(minor / 100).toFixed(2)}`;
 }
 
-export function evaluateRecoveryPolicy(request: IntakeRequest, now: Date): PolicyDecision {
-  if (request.status === 'ready_for_staff_review') {
-    return {
-      policyVersion: POLICY_VERSION,
-      ruleId: 'IR-POL-004',
-      allowed: false,
-      action: null,
-      rationale: 'All synthetic intake steps are complete.',
-      blockedReason: 'Request is already ready for staff review.',
-      preview: null,
-      nextAllowedAction: 'Staff may review the completed intake.',
-    };
-  }
+export function moneyString(minor: number) {
+  return (minor / 100).toFixed(2);
+}
 
-  if (request.status === 'waiting_on_staff') {
-    return {
-      policyVersion: POLICY_VERSION,
-      ruleId: 'IR-POL-004',
-      allowed: false,
-      action: null,
-      rationale: 'The request is already assigned to staff.',
-      blockedReason: 'Automated recovery is not allowed while staff review is pending.',
-      preview: null,
-      nextAllowedAction: 'Wait for staff review.',
-    };
+export function parseMoney(value: string) {
+  if (!/^(0|[1-9]\d{0,5})\.\d{2}$/.test(value)) {
+    throw new Error('Money values must use a non-negative decimal string with exactly two places.');
   }
+  const [whole, cents] = value.split('.');
+  return Number(whole) * 100 + Number(cents);
+}
 
-  if (!request.missingStep || (!reminderByMissingStep[request.missingStep] && request.missingStep !== 'Consent signature')) {
-    return {
-      policyVersion: POLICY_VERSION,
-      ruleId: 'IR-POL-005',
-      allowed: false,
-      action: null,
-      rationale: 'No supported administrative recovery rule matches the missing step.',
-      blockedReason: 'Unsupported or absent missing-step value.',
-      preview: null,
-      nextAllowedAction: 'Route to staff for manual classification.',
-    };
-  }
-
-  const stalledHours = request.stalledSince ? hoursBetween(now, request.stalledSince) : 0;
-  if (stalledHours < STALL_THRESHOLD_HOURS) {
-    const waitHours = Math.ceil(STALL_THRESHOLD_HOURS - stalledHours);
-    return {
-      policyVersion: POLICY_VERSION,
-      ruleId: 'IR-POL-001',
-      allowed: false,
-      action: null,
-      rationale: `The request has been stalled for ${Math.floor(stalledHours)} hours; the threshold is ${STALL_THRESHOLD_HOURS}.`,
-      blockedReason: 'Stall threshold has not been reached.',
-      preview: null,
-      nextAllowedAction: `Wait ${waitHours}h before staging recovery.`,
-    };
-  }
-
-  if (request.missingStep === 'Consent signature' && request.lastOutreachAt) {
-    return {
-      policyVersion: POLICY_VERSION,
-      ruleId: 'IR-POL-003',
-      allowed: true,
-      action: 'manual_staff_review',
-      rationale: 'A consent reminder is already recorded; the next permitted step is attributable staff review.',
-      blockedReason: null,
-      preview: `Place fictional request ${request.id} in the staff-review queue. No message will be sent.`,
-      nextAllowedAction: actionLabel.manual_staff_review,
-    };
-  }
-
-  if (request.lastOutreachAt) {
-    const sinceOutreach = hoursBetween(now, request.lastOutreachAt);
-    if (sinceOutreach < REMINDER_COOLDOWN_HOURS) {
-      const waitHours = Math.ceil(REMINDER_COOLDOWN_HOURS - sinceOutreach);
-      return {
-        policyVersion: POLICY_VERSION,
-        ruleId: 'IR-POL-002',
-        allowed: false,
-        action: null,
-        rationale: `The previous simulated reminder was ${Math.floor(sinceOutreach)} hours ago; the cooldown is ${REMINDER_COOLDOWN_HOURS}.`,
-        blockedReason: 'Reminder cooldown is still active.',
-        preview: null,
-        nextAllowedAction: `Wait ${waitHours}h before another reminder.`,
-      };
-    }
-  }
-
-  const action = reminderByMissingStep[request.missingStep];
-  if (!action) {
-    return {
-      policyVersion: POLICY_VERSION,
-      ruleId: 'IR-POL-005',
-      allowed: false,
-      action: null,
-      rationale: 'The supported reminder mapping is intentionally closed.',
-      blockedReason: 'No reminder template is permitted for this step.',
-      preview: null,
-      nextAllowedAction: 'Route to staff for manual classification.',
-    };
-  }
+export function getReturnExchangeOptions(order: Order, now = new Date()): ReturnExchangeOptions {
+  const dropOffOptions: DropOffOption[] = [
+    {
+      methodId: 'qr-dropoff-free',
+      type: 'free_dropoff',
+      label: 'Free QR drop-off',
+      description: 'Bring unpackaged items to a participating drop-off counter and show a QR code.',
+      fee: '0.00',
+    },
+    {
+      methodId: 'mail-prepaid',
+      type: 'mail',
+      label: 'Prepaid mail return',
+      description: 'Print a prepaid label and use your own packaging.',
+      fee: '6.00',
+    },
+  ];
 
   return {
+    orderId: order.orderId,
+    orderVersion: order.orderVersion,
+    optionsByItem: order.items.map((item) => {
+      const deadlineOpen = now.getTime() < new Date(item.returnDeadline).getTime();
+      const unused = item.returnStatus === 'none';
+      const eligible = item.fulfillmentStatus === 'delivered' && deadlineOpen && unused;
+      let blockedReason: string | null = null;
+      if (item.fulfillmentStatus !== 'delivered') blockedReason = 'The item has not been delivered.';
+      else if (!deadlineOpen) blockedReason = 'The return deadline has passed.';
+      else if (!unused) blockedReason = 'A return or exchange is already pending for this item.';
+      const exchangeVariants = item.itemId === ITEM_IDS.shoes
+        ? [{ variantId: 'SHOES-SIZE-9', label: 'Stone · Size 9', available: eligible, additionalCost: '0.00' }]
+        : [];
+      return {
+        itemId: item.itemId,
+        eligible,
+        blockedReason,
+        refundAmount: eligible ? moneyString(parseMoney(item.unitPrice) * item.quantity) : '0.00',
+        refundDestinationMasked: order.maskedRefundDestination,
+        exchangeVariants,
+        additionalAmountDue: exchangeVariants[0]?.additionalCost ?? '0.00',
+        fees: [{ feeId: 'mail-return-fee', label: 'Mail return fee', amount: '6.00' }],
+        deadline: item.returnDeadline,
+      };
+    }),
+    dropOffOptions,
     policyVersion: POLICY_VERSION,
-    ruleId: 'IR-POL-001',
-    allowed: true,
-    action,
-    rationale: `The request is past the ${STALL_THRESHOLD_HOURS}-hour threshold and no reminder is inside the cooldown.`,
+    generatedAt: now.toISOString(),
+    readOnly: true,
+  };
+}
+
+function fallbackResolution(
+  intent: ResolutionIntent,
+  item: Order['items'][number],
+  reason: string,
+): Omit<ItemResolution, 'fee'> {
+  const fallback = intent.fallbackOutcome ?? 'none';
+  if (fallback === 'refund') {
+    return {
+      itemId: item.itemId,
+      title: item.title,
+      itemVersion: item.itemVersion,
+      preferredOutcome: intent.preferredOutcome,
+      resolvedOutcome: 'refund',
+      exchangeVariantId: null,
+      exchangeVariantLabel: null,
+      fallbackOutcome: fallback,
+      refundAmount: moneyString(parseMoney(item.unitPrice) * item.quantity),
+      additionalCost: '0.00',
+      policyRuleIds: ['AAM-POL-EXCHANGE-001', 'AAM-POL-FALLBACK-001'],
+      rationale: `${reason} The shopper-authorized refund fallback was selected.`,
+      blockedReason: null,
+    };
+  }
+  if (fallback === 'keep') {
+    return {
+      itemId: item.itemId,
+      title: item.title,
+      itemVersion: item.itemVersion,
+      preferredOutcome: intent.preferredOutcome,
+      resolvedOutcome: 'keep',
+      exchangeVariantId: null,
+      exchangeVariantLabel: null,
+      fallbackOutcome: fallback,
+      refundAmount: '0.00',
+      additionalCost: '0.00',
+      policyRuleIds: ['AAM-POL-EXCHANGE-001', 'AAM-POL-FALLBACK-002'],
+      rationale: `${reason} The shopper-authorized keep fallback was selected.`,
+      blockedReason: null,
+    };
+  }
+  return {
+    itemId: item.itemId,
+    title: item.title,
+    itemVersion: item.itemVersion,
+    preferredOutcome: intent.preferredOutcome,
+    resolvedOutcome: 'blocked',
+    exchangeVariantId: intent.exchangeVariantId ?? null,
+    exchangeVariantLabel: null,
+    fallbackOutcome: fallback,
+    refundAmount: '0.00',
+    additionalCost: '0.00',
+    policyRuleIds: ['AAM-POL-EXCHANGE-001'],
+    rationale: reason,
+    blockedReason: `${reason} No permitted fallback was supplied.`,
+  };
+}
+
+function resolveItem(
+  order: Order,
+  options: ReturnExchangeOptions,
+  intent: ResolutionIntent,
+): Omit<ItemResolution, 'fee'> {
+  const item = order.items.find((candidate) => candidate.itemId === intent.itemId)!;
+  const option = options.optionsByItem.find((candidate) => candidate.itemId === intent.itemId)!;
+  if (intent.preferredOutcome === 'keep') {
+    return {
+      itemId: item.itemId,
+      title: item.title,
+      itemVersion: item.itemVersion,
+      preferredOutcome: 'keep',
+      resolvedOutcome: 'keep',
+      exchangeVariantId: null,
+      exchangeVariantLabel: null,
+      fallbackOutcome: null,
+      refundAmount: '0.00',
+      additionalCost: '0.00',
+      policyRuleIds: ['AAM-POL-KEEP-001'],
+      rationale: 'The shopper asked to keep this item, so no return action is staged.',
+      blockedReason: null,
+    };
+  }
+  if (!option.eligible) {
+    return {
+      itemId: item.itemId,
+      title: item.title,
+      itemVersion: item.itemVersion,
+      preferredOutcome: intent.preferredOutcome,
+      resolvedOutcome: 'blocked',
+      exchangeVariantId: intent.exchangeVariantId ?? null,
+      exchangeVariantLabel: null,
+      fallbackOutcome: intent.fallbackOutcome ?? null,
+      refundAmount: '0.00',
+      additionalCost: '0.00',
+      policyRuleIds: ['AAM-POL-ELIGIBILITY-001'],
+      rationale: 'Merchant policy does not currently permit a return action for this item.',
+      blockedReason: option.blockedReason ?? 'This item is not currently eligible.',
+    };
+  }
+  if (intent.preferredOutcome === 'refund') {
+    return {
+      itemId: item.itemId,
+      title: item.title,
+      itemVersion: item.itemVersion,
+      preferredOutcome: 'refund',
+      resolvedOutcome: 'refund',
+      exchangeVariantId: null,
+      exchangeVariantLabel: null,
+      fallbackOutcome: null,
+      refundAmount: option.refundAmount,
+      additionalCost: '0.00',
+      policyRuleIds: ['AAM-POL-RETURN-001'],
+      rationale: `This delivered item is returnable through ${new Date(option.deadline).toLocaleDateString('en-US')}.`,
+      blockedReason: null,
+    };
+  }
+
+  const variant = option.exchangeVariants.find((candidate) => candidate.variantId === intent.exchangeVariantId);
+  if (!variant?.available) {
+    return fallbackResolution(intent, item, 'The requested exchange variant is unavailable.');
+  }
+  const maximum = parseMoney(intent.maximumAdditionalCost ?? '0.00');
+  const additional = parseMoney(variant.additionalCost);
+  if (additional > maximum) {
+    return fallbackResolution(
+      intent,
+      item,
+      `The exchange would cost ${formatMoney(additional)}, above the shopper limit of ${formatMoney(maximum)}.`,
+    );
+  }
+  return {
+    itemId: item.itemId,
+    title: item.title,
+    itemVersion: item.itemVersion,
+    preferredOutcome: 'exchange',
+    resolvedOutcome: 'exchange',
+    exchangeVariantId: variant.variantId,
+    exchangeVariantLabel: variant.label,
+    fallbackOutcome: intent.fallbackOutcome ?? null,
+    refundAmount: '0.00',
+    additionalCost: variant.additionalCost,
+    policyRuleIds: ['AAM-POL-EXCHANGE-001', 'AAM-POL-COST-CAP-001'],
+    rationale: `The requested ${variant.label} variant is available and costs no more than the shopper-authorized limit.`,
     blockedReason: null,
-    preview: `Record one simulated ${action.replaceAll('_', ' ')} for fictional request ${request.id}. No message will be sent.`,
-    nextAllowedAction: actionLabel[action],
+  };
+}
+
+export type PlanCalculation = {
+  itemResolutions: ItemResolution[];
+  returnMethod: DropOffOption | null;
+  totalRefund: string;
+  totalAdditionalCost: string;
+  fees: Fee[];
+  blockedItems: BlockedItem[];
+  exactDiff: ExactDiff[];
+  summary: string;
+};
+
+export function calculateResolutionPlan(
+  order: Order,
+  options: ReturnExchangeOptions,
+  intents: ResolutionIntent[],
+  preferredReturnMethod: ReturnMethodPreference = 'any_free_method',
+): PlanCalculation {
+  const intentByItem = new Map(intents.map((intent) => [intent.itemId, intent]));
+  const allIntents = order.items.map((item) => intentByItem.get(item.itemId) ?? ({
+    itemId: item.itemId,
+    preferredOutcome: 'keep' as const,
+  }));
+  const preliminary = allIntents.map((intent) => resolveItem(order, options, intent));
+  const needsReturnMethod = preliminary.some((resolution) => resolution.resolvedOutcome === 'refund' || resolution.resolvedOutcome === 'exchange');
+  const returnMethod = needsReturnMethod
+    ? preferredReturnMethod === 'mail'
+      ? options.dropOffOptions.find((method) => method.type === 'mail') ?? null
+      : options.dropOffOptions.find((method) => method.type === 'free_dropoff' && parseMoney(method.fee) === 0) ?? null
+    : null;
+  const methodBlocked = needsReturnMethod && !returnMethod;
+  const methodFeeMinor = returnMethod ? parseMoney(returnMethod.fee) : 0;
+  const firstActionable = preliminary.findIndex((resolution) => resolution.resolvedOutcome === 'refund' || resolution.resolvedOutcome === 'exchange');
+  const itemResolutions = preliminary.map((resolution, index) => ({
+    ...resolution,
+    fee: index === firstActionable ? moneyString(methodFeeMinor) : '0.00',
+  }));
+  const blockedItems = itemResolutions
+    .filter((resolution) => resolution.resolvedOutcome === 'blocked')
+    .map((resolution) => ({ itemId: resolution.itemId, reason: resolution.blockedReason! }));
+  if (methodBlocked) {
+    blockedItems.push({ itemId: 'RETURN-METHOD', reason: 'No merchant-authorized return method matches this request.' });
+  }
+  const totalRefundMinor = itemResolutions.reduce((sum, resolution) => sum + parseMoney(resolution.refundAmount), 0);
+  const totalAdditionalMinor = itemResolutions.reduce((sum, resolution) => sum + parseMoney(resolution.additionalCost), 0) + methodFeeMinor;
+  const fees = methodFeeMinor > 0 && returnMethod
+    ? [{ feeId: 'selected-return-method-fee', label: `${returnMethod.label} fee`, amount: returnMethod.fee }]
+    : [];
+  const exactDiff = itemResolutions.map((resolution) => ({
+    itemId: resolution.itemId,
+    before: 'Delivered · no return started',
+    after: resolution.resolvedOutcome === 'refund'
+      ? `Refund ${formatMoney(parseMoney(resolution.refundAmount))} pending after drop-off`
+      : resolution.resolvedOutcome === 'exchange'
+        ? `Exchange reserved for ${resolution.exchangeVariantLabel}`
+        : resolution.resolvedOutcome === 'keep'
+          ? 'Keep item · no change'
+          : `Blocked · ${resolution.blockedReason}`,
+  }));
+  const actionSummary = itemResolutions.map((resolution) => {
+    if (resolution.resolvedOutcome === 'refund') return `${resolution.title}: refund ${formatMoney(parseMoney(resolution.refundAmount))}`;
+    if (resolution.resolvedOutcome === 'exchange') return `${resolution.title}: exchange for ${resolution.exchangeVariantLabel}`;
+    if (resolution.resolvedOutcome === 'keep') return `${resolution.title}: keep`;
+    return `${resolution.title}: blocked`;
+  }).join('; ');
+  const summary = `${actionSummary}. ${returnMethod ? `Return method: ${returnMethod.label}. ` : ''}Total refund ${formatMoney(totalRefundMinor)}; additional cost ${formatMoney(totalAdditionalMinor)}. Not submitted.`;
+  return {
+    itemResolutions,
+    returnMethod,
+    totalRefund: moneyString(totalRefundMinor),
+    totalAdditionalCost: moneyString(totalAdditionalMinor),
+    fees,
+    blockedItems,
+    exactDiff,
+    summary,
   };
 }

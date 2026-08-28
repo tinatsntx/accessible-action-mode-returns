@@ -12,7 +12,7 @@ Narration:
 
 Show the shopper request already entered:
 
-> “Return the jacket. Exchange the shoes for size 9 only if it is free; otherwise refund them. Keep the coffee maker. Use a free drop-off option. Ask before submitting.”
+> “Return the jacket. Exchange the shoes for size 9 only if it is free; otherwise refund them. Keep the coffee maker. Use a free drop-off option. Do not submit anything until I approve it.”
 
 ## 0:15–0:40 — WebMCP reads authoritative state
 
@@ -68,7 +68,7 @@ Narration:
 
 > “The same plan is available on the ordinary page with keyboard navigation, plain language, visible focus, and screen-reader labels. WebMCP adds a task-level pathway; it does not replace normal accessibility.”
 
-Choose **Approve plan** on the page.
+Choose **Approve exact plan** on the page.
 
 Narration:
 

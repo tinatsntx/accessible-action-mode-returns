@@ -1,5 +1,5 @@
 {
-  "name": "intake-rescue",
+  "name": "accessible-action-mode-returns",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -9,10 +9,11 @@
     "dev": "vinext dev",
     "build": "vinext build",
     "start": "vinext start",
+    "typecheck": "tsc --noEmit",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "test": "vitest run --config vitest.config.ts",
     "test:watch": "vitest --config vitest.config.ts",
-    "backup:drill": "node scripts/backup-restore-drill.mjs --backup outputs/intake-rescue-synthetic-backup.json --report outputs/backup-restore-report.json",
+    "test:e2e": "playwright test --config playwright.config.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
@@ -25,12 +26,14 @@
     "@cloudflare/vite-plugin": "^1.54.1",
     "@cloudflare/workers-types": "^5.20260827.1",
     "@openai/sites-vite-plugin": "^0.1.0 || ^0.2.0",
+    "@playwright/test": "^1.62.1",
     "@tailwindcss/postcss": "4.2.1",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.2",
     "@vitejs/plugin-rsc": "^0.5.34",
+    "axe-core": "^4.13.0",
     "drizzle-kit": "^0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "^16.3.3",

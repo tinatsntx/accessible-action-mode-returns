@@ -1,253 +1,198 @@
 import { getD1 } from '@/db';
 import { runtimeSchemaStatements } from '@/db/runtime-schema';
 import type {
-  ActionStatus,
+  AppliedResolution,
   AuditEvent,
-  BatchStatus,
-  ClinicRole,
-  IntakeRequest,
+  DropOffOption,
+  FallbackOutcome,
+  Fee,
+  ItemReturnStatus,
+  ItemResolution,
+  Order,
+  PlanStatus,
   Principal,
-  QueueSummary,
-  RecoveryAction,
-  RecoveryActionType,
-  RecoveryBatch,
-  RequestStatus,
+  ResolutionIntent,
+  ResolutionPlan,
+  ReturnMethodPreference,
   WorkspaceSnapshot,
 } from './contracts';
-import { capabilitiesForRole, isClinicRole, requireClinicCapability } from './authorization';
 import { WorkflowError } from './errors';
-import { evaluateRecoveryPolicy, POLICY_VERSION, STALL_THRESHOLD_HOURS } from './policy';
+import {
+  calculateResolutionPlan,
+  formatMoney,
+  getReturnExchangeOptions,
+  ITEM_IDS,
+  moneyString,
+  parseMoney,
+  PLAN_TTL_MS,
+  POLICY_VERSION,
+  SYNTHETIC_ORDER_ID,
+  type PlanCalculation,
+} from './policy';
 
-type RequestRow = {
-  id: string;
-  status: RequestStatus;
-  missing_step: string | null;
-  stalled_since: string | null;
-  last_outreach_at: string | null;
-  outreach_count: number;
-  version: number;
+type WorkspaceRow = {
+  workspace_id: string;
+  authenticated_user_id: string;
+  display_name: string;
+  data_mode: string;
+};
+
+type OrderRow = {
+  order_id: string;
+  order_version: number;
+  currency: string;
+  masked_refund_destination: string;
+  status: string;
   created_at: string;
   updated_at: string;
 };
 
-type BatchRow = {
-  id: string;
-  status: BatchStatus;
-  queue_revision: string;
-  version: number;
+type ItemRow = {
+  item_id: string;
+  title: string;
+  variant_title: string;
+  unit_price_minor: number;
+  quantity: number;
+  fulfillment_status: string;
+  return_deadline: string;
+  return_status: string;
+  exchange_variant_id: string | null;
+  item_version: number;
+  created_at: string;
+  updated_at: string;
+};
+
+type PlanRow = {
+  plan_id: string;
+  order_id: string;
+  plan_version: number;
+  expected_order_version: number;
   policy_version: string;
+  item_versions_json: string;
+  intents_json: string;
+  status: 'staged' | 'approved' | 'rejected' | 'applied';
+  summary: string;
+  total_refund_minor: number;
+  total_additional_cost_minor: number;
+  return_method_json: string | null;
+  fees_json: string;
+  blocked_items_json: string;
+  exact_diff_json: string;
+  expires_at: string;
   created_by: string;
   approved_by: string | null;
-  rejected_by: string | null;
-  rejection_reason: string | null;
-  created_at: string;
+  approved_plan_version: number | null;
   approved_at: string | null;
+  rejected_by: string | null;
   rejected_at: string | null;
+  rejection_reason: string | null;
   applied_at: string | null;
-  applied_idempotency_key?: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 type ActionRow = {
-  id: string;
-  batch_id: string;
-  request_id: string;
-  request_version: number;
-  policy_version: string;
-  rule_id: string;
-  action_type: RecoveryActionType | null;
+  action_id: string;
+  plan_id: string;
+  item_id: string;
+  item_version: number;
+  preferred_outcome: ResolutionIntent['preferredOutcome'];
+  resolved_outcome: ItemResolution['resolvedOutcome'];
+  exchange_variant_id: string | null;
+  exchange_variant_label: string | null;
+  fallback_outcome: FallbackOutcome | null;
+  refund_minor: number;
+  additional_cost_minor: number;
+  fee_minor: number;
+  policy_rule_ids_json: string;
   rationale: string;
   blocked_reason: string | null;
-  preview: string | null;
-  status: ActionStatus;
+  status: string;
   created_at: string;
   applied_at: string | null;
 };
 
 type AuditRow = {
-  id: string;
+  event_id: string;
   sequence: number;
   event_type: string;
-  actor_id: string;
   tool_name: string | null;
-  entity_type: string;
-  entity_id: string | null;
+  resource_type: string;
+  resource_id: string | null;
+  actor_id: string;
+  outcome: 'success' | 'rejected';
   details_json: string;
   created_at: string;
 };
 
 type AuditInput = {
   eventType: string;
-  actorId: string;
   toolName?: string | null;
-  entityType: string;
-  entityId?: string | null;
+  resourceType: string;
+  resourceId?: string | null;
+  resourceVersionBefore?: string | null;
+  resourceVersionAfter?: string | null;
+  actorId: string;
+  argumentsHash?: string | null;
+  outcome?: 'success' | 'rejected';
   details?: Record<string, unknown>;
   createdAt: string;
 };
 
-type ClinicAccess = {
-  clinicId: string;
-  clinicName: string;
-  dataMode: 'synthetic_only';
-  retentionDays: number;
-  role: ClinicRole;
-};
+const MAX_PLANS_PER_WORKSPACE = 64;
+const RETURN_DEADLINE = '2026-09-30T23:59:59.000Z';
+const POLICY_RULES_JSON = JSON.stringify({
+  syntheticOnly: true,
+  freeDropOff: true,
+  mailFeeMinor: 600,
+  exchangeInventory: { 'SHOES-SIZE-9': true },
+  returnDeadline: RETURN_DEADLINE,
+});
+const schemaReady = new WeakMap<object, Promise<void>>();
 
-type ClinicAccessRow = {
-  clinic_id: string;
-  clinic_name: string;
-  data_mode: string;
-  retention_days: number;
-  role: string;
-};
-
-const MAX_BATCHES_PER_CLINIC = 64;
-
-let schemaReady: Promise<void> | null = null;
-
-function isoFromHoursAgo(now: Date, hours: number) {
-  return new Date(now.getTime() - hours * 3_600_000).toISOString();
+function orderVersionLabel(version: number) {
+  return `order-v${version}`;
 }
 
-function seedRequests(now: Date) {
-  const createdAt = now.toISOString();
-  return [
-    { id: 'IR-1042', status: 'stalled', missingStep: 'Registration form', stalledHours: 72, outreachHours: 26, outreachCount: 1 },
-    { id: 'IR-1047', status: 'stalled', missingStep: 'Insurance images', stalledHours: 61, outreachHours: null, outreachCount: 0 },
-    { id: 'IR-1051', status: 'stalled', missingStep: 'Consent signature', stalledHours: 49, outreachHours: 25, outreachCount: 1 },
-    { id: 'IR-1058', status: 'stalled', missingStep: 'Scheduling preferences', stalledHours: 43, outreachHours: null, outreachCount: 0 },
-    { id: 'IR-1062', status: 'ready_for_staff_review', missingStep: null, stalledHours: null, outreachHours: 18, outreachCount: 1 },
-    { id: 'IR-1064', status: 'waiting_on_staff', missingStep: 'Coverage exception', stalledHours: null, outreachHours: null, outreachCount: 0 },
-  ].map((request) => ({
-    id: request.id,
-    status: request.status as RequestStatus,
-    missingStep: request.missingStep,
-    stalledSince: request.stalledHours === null ? null : isoFromHoursAgo(now, request.stalledHours),
-    lastOutreachAt: request.outreachHours === null ? null : isoFromHoursAgo(now, request.outreachHours),
-    outreachCount: request.outreachCount,
-    version: 1,
-    createdAt,
-    updatedAt: createdAt,
-  }));
+function planVersionLabel(version: number) {
+  return `plan-v${version}`;
 }
 
-function hoursAgoLabel(now: Date, timestamp: string | null) {
-  if (!timestamp) return 'No outreach recorded';
-  const hours = Math.max(0, Math.floor((now.getTime() - new Date(timestamp).getTime()) / 3_600_000));
-  return `Simulated reminder recorded ${hours}h ago`;
-}
-
-function hydrateRequest(row: RequestRow, now: Date): IntakeRequest {
-  const ageHours = row.stalled_since
-    ? Math.max(0, Math.floor((now.getTime() - new Date(row.stalled_since).getTime()) / 3_600_000))
-    : null;
-  const base: IntakeRequest = {
-    id: row.id,
-    status: row.status,
-    missingStep: row.missing_step,
-    stalledSince: row.stalled_since,
-    ageHours,
-    lastOutreachAt: row.last_outreach_at,
-    lastOutreach: hoursAgoLabel(now, row.last_outreach_at),
-    outreachCount: row.outreach_count,
-    nextAllowedAction: '',
-    version: row.version,
-    updatedAt: row.updated_at,
-  };
-  return { ...base, nextAllowedAction: evaluateRecoveryPolicy(base, now).nextAllowedAction };
-}
-
-function queueRevision(requests: IntakeRequest[]) {
-  const versionSum = requests.reduce((sum, request) => sum + request.version, 0);
-  const maxVersion = requests.reduce((max, request) => Math.max(max, request.version), 0);
-  return `q1-${requests.length}-${versionSum}-${maxVersion}`;
-}
-
-function summarize(requests: IntakeRequest[]): QueueSummary {
-  const stalled = requests.filter((request) => request.status === 'stalled');
-  return {
-    totalRequests: requests.length,
-    stalledRequests: stalled.length,
-    readyForStaffReview: requests.filter((request) => request.status === 'ready_for_staff_review').length,
-    waitingOnStaff: requests.filter((request) => request.status === 'waiting_on_staff').length,
-    oldestStalledHours: stalled.reduce((max, request) => Math.max(max, request.ageHours ?? 0), 0),
-    thresholdHours: STALL_THRESHOLD_HOURS,
-    dataClassification: 'synthetic_demo_data',
-  };
-}
-
-function hydrateAction(row: ActionRow): RecoveryAction {
-  return {
-    id: row.id,
-    requestId: row.request_id,
-    requestVersion: row.request_version,
-    policyVersion: row.policy_version,
-    ruleId: row.rule_id,
-    actionType: row.action_type,
-    rationale: row.rationale,
-    blockedReason: row.blocked_reason,
-    preview: row.preview,
-    status: row.status,
-    createdAt: row.created_at,
-    appliedAt: row.applied_at,
-  };
-}
-
-function hydrateBatch(row: BatchRow, actions: RecoveryAction[]): RecoveryBatch {
-  return {
-    id: row.id,
-    status: row.status,
-    queueRevision: row.queue_revision,
-    version: row.version,
-    policyVersion: row.policy_version,
-    createdBy: row.created_by,
-    approvedBy: row.approved_by,
-    rejectedBy: row.rejected_by,
-    rejectionReason: row.rejection_reason,
-    createdAt: row.created_at,
-    approvedAt: row.approved_at,
-    rejectedAt: row.rejected_at,
-    appliedAt: row.applied_at,
-    actions,
-    proposedCount: actions.filter((action) => action.status === 'proposed' || action.status === 'applied').length,
-    blockedCount: actions.filter((action) => action.status === 'blocked').length,
-  };
-}
-
-function hydrateAudit(row: AuditRow): AuditEvent {
-  let details: Record<string, unknown> = {};
+function safeJson<T>(value: string | null, fallback: T): T {
+  if (!value) return fallback;
   try {
-    details = JSON.parse(row.details_json) as Record<string, unknown>;
+    return JSON.parse(value) as T;
   } catch {
-    details = { note: 'Audit details were unavailable.' };
+    return fallback;
   }
-  return {
-    id: row.id,
-    sequence: row.sequence,
-    eventType: row.event_type,
-    actorId: row.actor_id,
-    toolName: row.tool_name,
-    entityType: row.entity_type,
-    entityId: row.entity_id,
-    details,
-    createdAt: row.created_at,
-  };
 }
 
 async function ensureSchema(db: D1Database) {
-  if (!schemaReady) {
-    schemaReady = (async () => {
+  const key = db as unknown as object;
+  let ready = schemaReady.get(key);
+  if (!ready) {
+    ready = (async () => {
       await db.batch(runtimeSchemaStatements.map((statement) => db.prepare(statement)));
       await db.prepare('PRAGMA optimize').run();
-    })();
+    })().catch((error) => {
+      schemaReady.delete(key);
+      throw error;
+    });
+    schemaReady.set(key, ready);
   }
-  await schemaReady;
+  await ready;
+}
+
+async function hashArguments(value: unknown) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 async function nextAuditSequence(db: D1Database, workspaceId: string, count = 1) {
   const row = await db
     .prepare(`INSERT INTO audit_sequences (workspace_id, last_sequence)
-      VALUES (?, (SELECT COALESCE(MAX(sequence), 0) + ? FROM audit_events WHERE workspace_id = ?))
+      VALUES (?, (SELECT COALESCE(MAX(sequence), 0) + ? FROM resolution_audit_events WHERE workspace_id = ?))
       ON CONFLICT(workspace_id) DO UPDATE SET last_sequence = last_sequence + ?
       RETURNING last_sequence - ? + 1 AS first_sequence`)
     .bind(workspaceId, count, workspaceId, count, count)
@@ -257,22 +202,31 @@ async function nextAuditSequence(db: D1Database, workspaceId: string, count = 1)
 }
 
 function auditStatement(db: D1Database, workspaceId: string, sequence: number, input: AuditInput) {
-  return db
-    .prepare(`INSERT INTO audit_events
-      (workspace_id, id, sequence, event_type, actor_id, tool_name, entity_type, entity_id, details_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`) 
-    .bind(
-      workspaceId,
-      crypto.randomUUID(),
-      sequence,
-      input.eventType,
-      input.actorId,
-      input.toolName ?? null,
-      input.entityType,
-      input.entityId ?? null,
-      JSON.stringify(input.details ?? {}),
-      input.createdAt,
-    );
+  const eventId = crypto.randomUUID();
+  return {
+    eventId,
+    statement: db
+      .prepare(`INSERT INTO resolution_audit_events
+        (workspace_id, event_id, sequence, event_type, tool_name, resource_type, resource_id,
+          resource_version_before, resource_version_after, actor_id, arguments_hash, outcome, details_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(
+        workspaceId,
+        eventId,
+        sequence,
+        input.eventType,
+        input.toolName ?? null,
+        input.resourceType,
+        input.resourceId ?? null,
+        input.resourceVersionBefore ?? null,
+        input.resourceVersionAfter ?? null,
+        input.actorId,
+        input.argumentsHash ?? null,
+        input.outcome ?? 'success',
+        JSON.stringify(input.details ?? {}),
+        input.createdAt,
+      ),
+  };
 }
 
 function mutationGuard(
@@ -297,830 +251,1315 @@ function isMutationGuardFailure(error: unknown) {
 }
 
 function seedStatements(db: D1Database, workspaceId: string, now: Date) {
-  return seedRequests(now).map((request) =>
+  const createdAt = now.toISOString();
+  return [
     db
-      .prepare(`INSERT INTO intake_requests
-        (workspace_id, id, status, missing_step, stalled_since, last_outreach_at, outreach_count, version, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`) 
+      .prepare(`INSERT INTO orders
+        (workspace_id, order_id, order_version, currency, masked_refund_destination, status, created_at, updated_at)
+        VALUES (?, ?, 1, 'USD', 'Visa •••• 1844', 'delivered', ?, ?)`)
+      .bind(workspaceId, SYNTHETIC_ORDER_ID, createdAt, createdAt),
+    db
+      .prepare(`INSERT INTO order_items
+        (workspace_id, order_id, item_id, title, variant_title, unit_price_minor, quantity, fulfillment_status,
+          return_deadline, return_status, exchange_variant_id, item_version, created_at, updated_at)
+        VALUES (?, ?, ?, 'Blue field jacket', 'Midnight blue · Medium', 7400, 1, 'delivered', ?, 'none', NULL, 1, ?, ?)`)
+      .bind(workspaceId, SYNTHETIC_ORDER_ID, ITEM_IDS.jacket, RETURN_DEADLINE, createdAt, createdAt),
+    db
+      .prepare(`INSERT INTO order_items
+        (workspace_id, order_id, item_id, title, variant_title, unit_price_minor, quantity, fulfillment_status,
+          return_deadline, return_status, exchange_variant_id, item_version, created_at, updated_at)
+        VALUES (?, ?, ?, 'Everyday running shoes', 'Stone · Size 8.5', 9600, 1, 'delivered', ?, 'none', NULL, 1, ?, ?)`)
+      .bind(workspaceId, SYNTHETIC_ORDER_ID, ITEM_IDS.shoes, RETURN_DEADLINE, createdAt, createdAt),
+    db
+      .prepare(`INSERT INTO order_items
+        (workspace_id, order_id, item_id, title, variant_title, unit_price_minor, quantity, fulfillment_status,
+          return_deadline, return_status, exchange_variant_id, item_version, created_at, updated_at)
+        VALUES (?, ?, ?, 'Countertop coffee maker', 'Matte black', 11900, 1, 'delivered', ?, 'none', NULL, 1, ?, ?)`)
+      .bind(workspaceId, SYNTHETIC_ORDER_ID, ITEM_IDS.coffee, RETURN_DEADLINE, createdAt, createdAt),
+    db
+      .prepare(`INSERT INTO return_policies (workspace_id, policy_version, effective_at, rules_json)
+        VALUES (?, ?, ?, ?)`)
       .bind(
         workspaceId,
-        request.id,
-        request.status,
-        request.missingStep,
-        request.stalledSince,
-        request.lastOutreachAt,
-        request.outreachCount,
-        request.version,
-        request.createdAt,
-        request.updatedAt,
+        POLICY_VERSION,
+        createdAt,
+        POLICY_RULES_JSON,
       ),
-  );
+  ];
 }
 
-async function resolveClinicAccess(db: D1Database, principal: Principal, now: Date): Promise<ClinicAccess> {
-  const readMembership = () => db
-    .prepare(`SELECT c.id AS clinic_id, c.name AS clinic_name, c.data_mode, c.retention_days, m.role
-      FROM clinic_memberships m
-      INNER JOIN clinics c ON c.id = m.clinic_id
-      WHERE m.actor_id = ?
-      ORDER BY m.is_default DESC, m.created_at ASC, c.id ASC
-      LIMIT 1`)
+async function resolveWorkspace(db: D1Database, principal: Principal, now: Date) {
+  const read = () => db
+    .prepare(`SELECT workspace_id, authenticated_user_id, display_name, data_mode
+      FROM shopper_workspaces WHERE authenticated_user_id = ?`)
     .bind(principal.id)
-    .first<ClinicAccessRow>();
-
-  let row = await readMembership();
+    .first<WorkspaceRow>();
+  let row = await read();
   if (!row) {
-    const existingClinic = await db
-      .prepare('SELECT id FROM clinics WHERE id = ?')
-      .bind(principal.id)
-      .first<{ id: string }>();
-    if (existingClinic) {
-      throw new WorkflowError(403, 'clinic_membership_required', 'A valid clinic membership is required.');
-    }
     const createdAt = now.toISOString();
-    await db.batch([
-      db
-        .prepare(`INSERT OR IGNORE INTO clinics
-          (id, name, data_mode, retention_days, created_by, created_at)
-          VALUES (?, 'Synthetic Intake Clinic', 'synthetic_only', 30, ?, ?)`)
-        .bind(principal.id, principal.id, createdAt),
-      db
-        .prepare(`INSERT OR IGNORE INTO clinic_memberships
-          (clinic_id, actor_id, role, is_default, created_at)
-          VALUES (?, ?, 'owner', 1, ?)`)
-        .bind(principal.id, principal.id, createdAt),
-    ]);
-    row = await readMembership();
+    await db
+      .prepare(`INSERT OR IGNORE INTO shopper_workspaces
+        (workspace_id, authenticated_user_id, display_name, data_mode, created_at, updated_at)
+        VALUES (?, ?, ?, 'synthetic_only', ?, ?)`)
+      .bind(principal.id, principal.id, principal.displayName, createdAt, createdAt)
+      .run();
+    row = await read();
   }
-
-  if (!row || !isClinicRole(row.role)) {
-    throw new WorkflowError(403, 'clinic_membership_required', 'A valid clinic membership is required.');
+  if (!row || row.authenticated_user_id !== principal.id || row.data_mode !== 'synthetic_only') {
+    throw new WorkflowError(403, 'UNAUTHORIZED', 'A valid synthetic shopper workspace is required.', {
+      requiredAction: 'Open the private Site with the ChatGPT account that owns this workspace.',
+    });
   }
-  if (row.data_mode !== 'synthetic_only') {
-    throw new WorkflowError(403, 'clinic_data_mode_not_allowed', 'This build accepts synthetic clinic data only.');
-  }
-  if (!Number.isInteger(row.retention_days) || row.retention_days < 1 || row.retention_days > 365) {
-    throw new WorkflowError(500, 'invalid_retention_policy', 'The clinic retention policy is invalid.');
-  }
-
-  return {
-    clinicId: row.clinic_id,
-    clinicName: row.clinic_name,
-    dataMode: 'synthetic_only',
-    retentionDays: row.retention_days,
-    role: row.role,
-  };
+  return row;
 }
 
-async function applyRetentionPolicy(db: D1Database, access: ClinicAccess, now: Date) {
-  const cutoff = new Date(now.getTime() - access.retentionDays * 86_400_000).toISOString();
-  await db.batch([
-    db.prepare('DELETE FROM audit_events WHERE workspace_id = ? AND created_at < ?').bind(access.clinicId, cutoff),
-    db.prepare('DELETE FROM inbound_events WHERE workspace_id = ? AND created_at < ?').bind(access.clinicId, cutoff),
-  ]);
-}
+async function ensureWorkspaceSeed(db: D1Database, workspaceId: string, principal: Principal, now: Date) {
+  const existing = await db
+    .prepare('SELECT order_id FROM orders WHERE workspace_id = ? AND order_id = ?')
+    .bind(workspaceId, SYNTHETIC_ORDER_ID)
+    .first<{ order_id: string }>();
+  if (existing) return;
 
-async function ensureWorkspace(db: D1Database, workspaceId: string, actorId: string, now: Date) {
-  const count = await db
-    .prepare('SELECT COUNT(*) AS count FROM intake_requests WHERE workspace_id = ?')
-    .bind(workspaceId)
-    .first<{ count: number }>();
-  if (Number(count?.count ?? 0) > 0) return;
-
+  const createdAt = now.toISOString();
   const sequence = await nextAuditSequence(db, workspaceId);
+  const seeded = auditStatement(db, workspaceId, sequence, {
+    eventType: 'workspace_seeded',
+    resourceType: 'order',
+    resourceId: SYNTHETIC_ORDER_ID,
+    resourceVersionAfter: orderVersionLabel(1),
+    actorId: principal.id,
+    details: { items: 3, dataClassification: 'synthetic_demo_data' },
+    createdAt,
+  });
+  const guard = mutationGuard(
+    db,
+    workspaceId,
+    createdAt,
+    'NOT EXISTS (SELECT 1 FROM orders WHERE workspace_id = ? AND order_id = ?)',
+    [workspaceId, SYNTHETIC_ORDER_ID],
+  );
   try {
-    await db.batch([
-      ...seedStatements(db, workspaceId, now),
-      auditStatement(db, workspaceId, sequence, {
-        eventType: 'workspace_seeded',
-        actorId,
-        entityType: 'workspace',
-        details: { records: 6, dataClassification: 'synthetic_demo_data', clinicId: workspaceId },
-        createdAt: now.toISOString(),
-      }),
-    ]);
+    await db.batch([guard.acquire, ...seedStatements(db, workspaceId, now), seeded.statement, guard.release]);
   } catch (error) {
     const after = await db
-      .prepare('SELECT COUNT(*) AS count FROM intake_requests WHERE workspace_id = ?')
-      .bind(workspaceId)
-      .first<{ count: number }>();
-    if (Number(after?.count ?? 0) === 0) throw error;
+      .prepare('SELECT order_id FROM orders WHERE workspace_id = ? AND order_id = ?')
+      .bind(workspaceId, SYNTHETIC_ORDER_ID)
+      .first<{ order_id: string }>();
+    if (!after) throw error;
   }
-}
-
-async function requestRows(db: D1Database, workspaceId: string) {
-  const result = await db
-    .prepare(`SELECT id, status, missing_step, stalled_since, last_outreach_at, outreach_count, version, created_at, updated_at
-      FROM intake_requests WHERE workspace_id = ?
-      ORDER BY CASE status WHEN 'stalled' THEN 0 WHEN 'ready_for_staff_review' THEN 1 ELSE 2 END,
-        stalled_since ASC, id ASC`)
-    .bind(workspaceId)
-    .all<RequestRow>();
-  return result.results;
-}
-
-async function batchRows(db: D1Database, workspaceId: string) {
-  const result = await db
-    .prepare(`SELECT id, status, queue_revision, version, policy_version, created_by, approved_by, rejected_by,
-        rejection_reason, created_at, approved_at, rejected_at, applied_at, applied_idempotency_key
-      FROM recovery_batches WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 8`)
-    .bind(workspaceId)
-    .all<BatchRow>();
-  return result.results;
-}
-
-async function actionRows(db: D1Database, workspaceId: string) {
-  const result = await db
-    .prepare(`SELECT id, batch_id, request_id, request_version, policy_version, rule_id, action_type,
-        rationale, blocked_reason, preview, status, created_at, applied_at
-      FROM recovery_actions WHERE workspace_id = ? AND batch_id IN (
-        SELECT id FROM recovery_batches WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 8
-      ) ORDER BY created_at ASC, request_id ASC`)
-    .bind(workspaceId, workspaceId)
-    .all<ActionRow>();
-  return result.results;
-}
-
-async function auditRows(db: D1Database, workspaceId: string) {
-  const result = await db
-    .prepare(`SELECT id, sequence, event_type, actor_id, tool_name, entity_type, entity_id, details_json, created_at
-      FROM audit_events WHERE workspace_id = ? ORDER BY sequence DESC LIMIT 60`)
-    .bind(workspaceId)
-    .all<AuditRow>();
-  return result.results;
-}
-
-async function snapshotFromDb(db: D1Database, principal: Principal, access: ClinicAccess, now: Date): Promise<WorkspaceSnapshot> {
-  const [rawRequests, rawBatches, rawActions, rawAudit] = await Promise.all([
-    requestRows(db, access.clinicId),
-    batchRows(db, access.clinicId),
-    actionRows(db, access.clinicId),
-    auditRows(db, access.clinicId),
-  ]);
-  const requests = rawRequests.map((row) => hydrateRequest(row, now));
-  const actions = rawActions.map(hydrateAction);
-  return {
-    clinic: {
-      id: access.clinicId,
-      name: access.clinicName,
-      dataMode: access.dataMode,
-      retentionDays: access.retentionDays,
-    },
-    viewer: {
-      actorId: principal.id,
-      displayName: principal.displayName,
-      email: principal.email,
-      localDevelopment: principal.localDevelopment,
-      role: access.role,
-      capabilities: capabilitiesForRole(access.role),
-    },
-    queueRevision: queueRevision(requests),
-    summary: summarize(requests),
-    requests,
-    batches: rawBatches.map((batch) => hydrateBatch(batch, actions.filter((action) => rawActions.find((row) => row.id === action.id)?.batch_id === batch.id))),
-    auditEvents: rawAudit.map(hydrateAudit),
-    generatedAt: now.toISOString(),
-    readOnly: true,
-  };
 }
 
 async function readyRepository(principal: Principal, now: Date) {
   const db = getD1();
   await ensureSchema(db);
-  const access = await resolveClinicAccess(db, principal, now);
-  requireClinicCapability(access.role, 'read');
-  await applyRetentionPolicy(db, access, now);
-  await ensureWorkspace(db, access.clinicId, principal.id, now);
-  return { db, access };
+  const workspace = await resolveWorkspace(db, principal, now);
+  await ensureWorkspaceSeed(db, workspace.workspace_id, principal, now);
+  return { db, workspaceId: workspace.workspace_id };
 }
 
-export async function getWorkspace(principal: Principal, options?: { auditTool?: string | null; now?: Date }) {
-  const now = options?.now ?? new Date();
-  const { db, access } = await readyRepository(principal, now);
-  if (options?.auditTool) {
-    const current = await snapshotFromDb(db, principal, access, now);
-    const sequence = await nextAuditSequence(db, access.clinicId);
-    await auditStatement(db, access.clinicId, sequence, {
-      eventType: 'queue_read',
-      actorId: principal.id,
-      toolName: options.auditTool,
-      entityType: 'queue',
-      entityId: current.queueRevision,
-      details: { stalledRequests: current.summary.stalledRequests, queueRevision: current.queueRevision },
-      createdAt: now.toISOString(),
-    }).run();
-  }
-  return snapshotFromDb(db, principal, access, now);
+function hydrateOrder(row: OrderRow, itemRows: ItemRow[], now: Date): Order {
+  const items = itemRows.map((item) => {
+    if (!['none', 'refund_pending', 'exchange_reserved'].includes(item.return_status)) {
+      throw new WorkflowError(500, 'DATA_INTEGRITY_ERROR', 'An order item has an unsupported synthetic return state.', {
+        resourceId: item.item_id,
+        requiredAction: 'Reset the synthetic demo before continuing.',
+      });
+    }
+    const returnStatus = item.return_status as ItemReturnStatus;
+    return {
+    itemId: item.item_id,
+    title: item.title,
+    variantTitle: item.variant_title,
+    unitPrice: moneyString(item.unit_price_minor),
+    quantity: item.quantity,
+    fulfillmentStatus: item.fulfillment_status === 'delivered' ? 'delivered' as const : 'in_transit' as const,
+    returnDeadline: item.return_deadline,
+    returnStatus,
+    itemVersion: `item-v${item.item_version}`,
+    };
+  });
+  return {
+    orderId: row.order_id,
+    orderVersion: orderVersionLabel(row.order_version),
+    currency: 'USD',
+    maskedRefundDestination: row.masked_refund_destination,
+    status: row.status === 'resolution_applied' ? 'resolution_applied' : 'delivered',
+    items,
+    existingReturns: items
+      .filter((item) => item.returnStatus !== 'none')
+      .map((item) => ({
+        itemId: item.itemId,
+        outcome: item.returnStatus === 'exchange_reserved' ? 'exchange' as const : 'refund' as const,
+        status: item.returnStatus,
+      })),
+    generatedAt: now.toISOString(),
+    readOnly: true,
+  };
 }
 
-export async function recordRejectedOperation(
-  principal: Principal,
-  input: { operation: string; code: string; entityId?: string | null; toolName?: string | null },
-) {
-  const now = new Date();
-  const { db, access } = await readyRepository(principal, now);
-  const sequence = await nextAuditSequence(db, access.clinicId);
-  await auditStatement(db, access.clinicId, sequence, {
-    eventType: 'workflow_rejected',
-    actorId: principal.id,
-    toolName: input.toolName ?? null,
-    entityType: input.entityId ? 'workflow_entity' : 'workspace',
-    entityId: input.entityId ?? null,
-    details: { operation: input.operation, code: input.code },
-    createdAt: now.toISOString(),
-  }).run();
-}
-
-async function ownedBatch(db: D1Database, workspaceId: string, batchId: string) {
+async function ownedOrder(db: D1Database, workspaceId: string, orderId: string, now: Date) {
   const row = await db
-    .prepare(`SELECT id, status, queue_revision, version, policy_version, created_by, approved_by, rejected_by,
-        rejection_reason, created_at, approved_at, rejected_at, applied_at, applied_idempotency_key
-      FROM recovery_batches WHERE workspace_id = ? AND id = ?`)
-    .bind(workspaceId, batchId)
-    .first<BatchRow>();
-  if (!row) throw new WorkflowError(404, 'batch_not_found', 'The recovery batch was not found in this workspace.');
-  const actionsResult = await db
-    .prepare(`SELECT id, batch_id, request_id, request_version, policy_version, rule_id, action_type,
-        rationale, blocked_reason, preview, status, created_at, applied_at
-      FROM recovery_actions WHERE workspace_id = ? AND batch_id = ? ORDER BY request_id ASC`)
-    .bind(workspaceId, batchId)
-    .all<ActionRow>();
-  return { row, batch: hydrateBatch(row, actionsResult.results.map(hydrateAction)) };
+    .prepare(`SELECT order_id, order_version, currency, masked_refund_destination, status, created_at, updated_at
+      FROM orders WHERE workspace_id = ? AND order_id = ?`)
+    .bind(workspaceId, orderId)
+    .first<OrderRow>();
+  if (!row) {
+    throw new WorkflowError(404, 'ORDER_NOT_FOUND', 'The order was not found in this authenticated workspace.', {
+      resourceId: orderId,
+      requiredAction: 'Read the current order ID from this page and try again.',
+    });
+  }
+  const result = await db
+    .prepare(`SELECT item_id, title, variant_title, unit_price_minor, quantity, fulfillment_status,
+        return_deadline, return_status, exchange_variant_id, item_version, created_at, updated_at
+      FROM order_items WHERE workspace_id = ? AND order_id = ? ORDER BY rowid ASC`)
+    .bind(workspaceId, orderId)
+    .all<ItemRow>();
+  return { row, itemRows: result.results, order: hydrateOrder(row, result.results, now) };
 }
 
-export async function inspectRecoveryBatch(principal: Principal, batchId: string, auditTool = 'get_recovery_batch') {
-  const now = new Date();
-  const { db, access } = await readyRepository(principal, now);
-  const { batch } = await ownedBatch(db, access.clinicId, batchId);
-  const sequence = await nextAuditSequence(db, access.clinicId);
-  await auditStatement(db, access.clinicId, sequence, {
-    eventType: 'batch_read',
-    actorId: principal.id,
-    toolName: auditTool,
-    entityType: 'recovery_batch',
-    entityId: batchId,
-    details: { status: batch.status, version: batch.version },
-    createdAt: now.toISOString(),
-  }).run();
-  return { batch, workspace: await snapshotFromDb(db, principal, access, now) };
+async function planRows(db: D1Database, workspaceId: string) {
+  const result = await db
+    .prepare(`SELECT plan_id, order_id, plan_version, expected_order_version, policy_version, item_versions_json,
+        intents_json, status, summary, total_refund_minor, total_additional_cost_minor, return_method_json,
+        fees_json, blocked_items_json, exact_diff_json, expires_at, created_by, approved_by,
+        approved_plan_version, approved_at, rejected_by, rejected_at, rejection_reason, applied_at,
+        created_at, updated_at
+      FROM resolution_plans WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 8`)
+    .bind(workspaceId)
+    .all<PlanRow>();
+  return result.results;
 }
 
-export async function stageRecoveryPlan(
+async function actionRows(db: D1Database, workspaceId: string, planId?: string) {
+  const query = planId
+    ? `SELECT action_id, plan_id, item_id, item_version, preferred_outcome, resolved_outcome,
+        exchange_variant_id, exchange_variant_label, fallback_outcome, refund_minor, additional_cost_minor,
+        fee_minor, policy_rule_ids_json, rationale, blocked_reason, status, created_at, applied_at
+      FROM resolution_actions WHERE workspace_id = ? AND plan_id = ? ORDER BY rowid ASC`
+    : `SELECT action_id, plan_id, item_id, item_version, preferred_outcome, resolved_outcome,
+        exchange_variant_id, exchange_variant_label, fallback_outcome, refund_minor, additional_cost_minor,
+        fee_minor, policy_rule_ids_json, rationale, blocked_reason, status, created_at, applied_at
+      FROM resolution_actions WHERE workspace_id = ? AND plan_id IN (
+        SELECT plan_id FROM resolution_plans WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 8
+      ) ORDER BY rowid ASC`;
+  const statement = db.prepare(query);
+  const result = planId
+    ? await statement.bind(workspaceId, planId).all<ActionRow>()
+    : await statement.bind(workspaceId, workspaceId).all<ActionRow>();
+  return result.results;
+}
+
+function hydrateAction(row: ActionRow, order: Order): ItemResolution {
+  return {
+    itemId: row.item_id,
+    title: order.items.find((item) => item.itemId === row.item_id)?.title ?? row.item_id,
+    itemVersion: `item-v${row.item_version}`,
+    preferredOutcome: row.preferred_outcome,
+    resolvedOutcome: row.resolved_outcome,
+    exchangeVariantId: row.exchange_variant_id,
+    exchangeVariantLabel: row.exchange_variant_label,
+    fallbackOutcome: row.fallback_outcome,
+    refundAmount: moneyString(row.refund_minor),
+    additionalCost: moneyString(row.additional_cost_minor),
+    fee: moneyString(row.fee_minor),
+    policyRuleIds: safeJson<string[]>(row.policy_rule_ids_json, []),
+    rationale: row.rationale,
+    blockedReason: row.blocked_reason,
+  };
+}
+
+function visiblePlanStatus(row: PlanRow, actions: ActionRow[], order: Order, now: Date): PlanStatus {
+  if (row.status === 'applied' || row.status === 'rejected') return row.status;
+  if (now.getTime() >= new Date(row.expires_at).getTime()) return 'expired';
+  const staleItems = actions.some((action) => {
+    const item = order.items.find((candidate) => candidate.itemId === action.item_id);
+    return !item || item.itemVersion !== `item-v${action.item_version}`;
+  });
+  const stagedItemVersions = safeJson<Record<string, string>>(row.item_versions_json, {});
+  const currentItemVersions = Object.fromEntries(order.items.map((item) => [item.itemId, item.itemVersion]));
+  const staleItemSnapshot = JSON.stringify(canonicalJson(stagedItemVersions)) !== JSON.stringify(canonicalJson(currentItemVersions));
+  if (row.expected_order_version !== Number(order.orderVersion.replace('order-v', '')) || row.policy_version !== POLICY_VERSION || staleItems || staleItemSnapshot) {
+    return 'stale';
+  }
+  return row.status;
+}
+
+function hydratePlan(row: PlanRow, rows: ActionRow[], order: Order, principal: Principal, now: Date): ResolutionPlan {
+  const status = visiblePlanStatus(row, rows, order, now);
+  return {
+    planId: row.plan_id,
+    planVersion: planVersionLabel(row.plan_version),
+    status,
+    approvalStatus: row.status === 'rejected' ? 'rejected' : row.status === 'approved' || row.status === 'applied' ? 'approved' : 'pending',
+    approvedByMasked: row.approved_by
+      ? row.approved_by === principal.id ? 'Current signed-in shopper' : `Shopper ${row.approved_by.slice(0, 6)}…`
+      : null,
+    approvedAt: row.approved_at,
+    rejectedAt: row.rejected_at,
+    expiresAt: row.expires_at,
+    expectedOrderVersion: orderVersionLabel(row.expected_order_version),
+    policyVersion: row.policy_version,
+    summary: row.summary,
+    itemResolutions: rows.map((action) => hydrateAction(action, order)),
+    returnMethod: safeJson<DropOffOption | null>(row.return_method_json, null),
+    totalRefund: moneyString(row.total_refund_minor),
+    totalAdditionalCost: moneyString(row.total_additional_cost_minor),
+    fees: safeJson<Fee[]>(row.fees_json, []),
+    blockedItems: safeJson(row.blocked_items_json, []),
+    exactDiff: safeJson(row.exact_diff_json, []),
+    requiresPageApproval: true,
+    submitted: row.status === 'applied',
+    createdAt: row.created_at,
+    appliedAt: row.applied_at,
+  };
+}
+
+async function ownedPlan(db: D1Database, workspaceId: string, planId: string, principal: Principal, now: Date) {
+  const row = await db
+    .prepare(`SELECT plan_id, order_id, plan_version, expected_order_version, policy_version, item_versions_json,
+        intents_json, status, summary, total_refund_minor, total_additional_cost_minor, return_method_json,
+        fees_json, blocked_items_json, exact_diff_json, expires_at, created_by, approved_by,
+        approved_plan_version, approved_at, rejected_by, rejected_at, rejection_reason, applied_at,
+        created_at, updated_at
+      FROM resolution_plans WHERE workspace_id = ? AND plan_id = ?`)
+    .bind(workspaceId, planId)
+    .first<PlanRow>();
+  if (!row) {
+    throw new WorkflowError(404, 'PLAN_NOT_FOUND', 'The resolution plan was not found in this authenticated workspace.', {
+      resourceId: planId,
+      requiredAction: 'Read the current plan from this page or stage a new one.',
+    });
+  }
+  const actions = await actionRows(db, workspaceId, planId);
+  const { order } = await ownedOrder(db, workspaceId, row.order_id, now);
+  return { row, actions, order, plan: hydratePlan(row, actions, order, principal, now) };
+}
+
+async function auditRows(db: D1Database, workspaceId: string) {
+  const result = await db
+    .prepare(`SELECT event_id, sequence, event_type, tool_name, resource_type, resource_id, actor_id,
+        outcome, details_json, created_at
+      FROM resolution_audit_events WHERE workspace_id = ? ORDER BY sequence DESC LIMIT 80`)
+    .bind(workspaceId)
+    .all<AuditRow>();
+  return result.results;
+}
+
+function hydrateAudit(row: AuditRow, principal: Principal): AuditEvent {
+  return {
+    eventId: row.event_id,
+    sequence: row.sequence,
+    eventType: row.event_type,
+    toolName: row.tool_name,
+    resourceType: row.resource_type,
+    resourceId: row.resource_id,
+    actorLabel: row.actor_id === principal.id ? 'Current signed-in shopper' : 'Authenticated shopper',
+    outcome: row.outcome,
+    details: safeJson(row.details_json, {}),
+    createdAt: row.created_at,
+  };
+}
+
+async function snapshotFromDb(db: D1Database, workspaceId: string, principal: Principal, now: Date): Promise<WorkspaceSnapshot> {
+  await assertCurrentPolicy(db, workspaceId, SYNTHETIC_ORDER_ID, now);
+  const { order } = await ownedOrder(db, workspaceId, SYNTHETIC_ORDER_ID, now);
+  const [plans, actions, audits] = await Promise.all([
+    planRows(db, workspaceId),
+    actionRows(db, workspaceId),
+    auditRows(db, workspaceId),
+  ]);
+  return {
+    store: { id: 'morrow-and-pine', name: 'Morrow & Pine', dataMode: 'synthetic_only' },
+    viewer: {
+      actorId: principal.id,
+      displayName: principal.displayName,
+      localDevelopment: principal.localDevelopment,
+    },
+    order,
+    options: getReturnExchangeOptions(order, now),
+    plans: plans.map((plan) => hydratePlan(plan, actions.filter((action) => action.plan_id === plan.plan_id), order, principal, now)),
+    auditEvents: audits.map((row) => hydrateAudit(row, principal)),
+    generatedAt: now.toISOString(),
+    readOnly: true,
+  };
+}
+
+export async function getWorkspace(principal: Principal, options?: { now?: Date }) {
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  return snapshotFromDb(db, workspaceId, principal, now);
+}
+
+export async function getOrder(
   principal: Principal,
-  input: { expectedQueueRevision: string; requestIds?: string[]; idempotencyKey: string },
+  orderId: string,
+  options?: { auditTool?: string | null; now?: Date },
 ) {
-  const now = new Date();
-  const { db, access } = await readyRepository(principal, now);
-  requireClinicCapability(access.role, 'stage');
-  const batchCount = await db
-    .prepare('SELECT COUNT(*) AS count FROM recovery_batches WHERE workspace_id = ?')
-    .bind(access.clinicId)
-    .first<{ count: number }>();
-  if (Number(batchCount?.count ?? 0) >= MAX_BATCHES_PER_CLINIC) {
-    throw new WorkflowError(429, 'clinic_batch_limit_reached', 'This synthetic clinic reached its 64-batch history limit. An owner must reset the demo before staging another plan.');
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  await assertCurrentPolicy(db, workspaceId, orderId, now);
+  const { order } = await ownedOrder(db, workspaceId, orderId, now);
+  if (options?.auditTool) {
+    const sequence = await nextAuditSequence(db, workspaceId);
+    const audit = auditStatement(db, workspaceId, sequence, {
+      eventType: 'order_read',
+      toolName: options.auditTool,
+      resourceType: 'order',
+      resourceId: orderId,
+      resourceVersionAfter: order.orderVersion,
+      actorId: principal.id,
+      details: { itemCount: order.items.length, maskedOnly: true },
+      createdAt: now.toISOString(),
+    });
+    await audit.statement.run();
   }
-  const existing = await db
-    .prepare('SELECT id FROM recovery_batches WHERE workspace_id = ? AND stage_idempotency_key = ?')
-    .bind(access.clinicId, input.idempotencyKey)
-    .first<{ id: string }>();
-  if (existing) {
-    throw new WorkflowError(409, 'duplicate_stage_request', 'This recovery plan was already staged.', { batchId: existing.id });
-  }
+  return { order, workspace: await snapshotFromDb(db, workspaceId, principal, now) };
+}
 
-  const snapshot = await snapshotFromDb(db, principal, access, now);
-  if (snapshot.queueRevision !== input.expectedQueueRevision) {
-    throw new WorkflowError(409, 'stale_queue_revision', 'The queue changed before the plan was staged.', {
-      expected: input.expectedQueueRevision,
-      current: snapshot.queueRevision,
+export async function getOptions(
+  principal: Principal,
+  input: { orderId: string; itemIds: string[]; expectedOrderVersion: number },
+  options?: { auditTool?: string | null; now?: Date },
+) {
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  const { row, order } = await ownedOrder(db, workspaceId, input.orderId, now);
+  await assertCurrentPolicy(db, workspaceId, input.orderId, now);
+  if (row.order_version !== input.expectedOrderVersion) {
+    throw new WorkflowError(409, 'STALE_ORDER', 'The order changed before its options were read.', {
+      resourceId: input.orderId,
+      currentVersion: order.orderVersion,
+      requiredAction: 'Read the current order, then request options with its latest version.',
+      retryable: true,
+    });
+  }
+  const known = new Set(order.items.map((item) => item.itemId));
+  if (input.itemIds.some((itemId) => !known.has(itemId))) {
+    throw new WorkflowError(400, 'INVALID_INPUT', 'At least one item ID is not part of this order.', {
+      resourceId: input.orderId,
+      requiredAction: 'Use only item IDs returned by get_order.',
+    });
+  }
+  const allOptions = getReturnExchangeOptions(order, now);
+  const selected = { ...allOptions, optionsByItem: allOptions.optionsByItem.filter((item) => input.itemIds.includes(item.itemId)) };
+  if (options?.auditTool) {
+    const sequence = await nextAuditSequence(db, workspaceId);
+    const audit = auditStatement(db, workspaceId, sequence, {
+      eventType: 'options_read',
+      toolName: options.auditTool,
+      resourceType: 'order',
+      resourceId: input.orderId,
+      resourceVersionAfter: order.orderVersion,
+      actorId: principal.id,
+      argumentsHash: await hashArguments(input),
+      details: { itemIds: input.itemIds, policyVersion: POLICY_VERSION },
+      createdAt: now.toISOString(),
+    });
+    await audit.statement.run();
+  }
+  return { options: selected, workspace: await snapshotFromDb(db, workspaceId, principal, now) };
+}
+
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, entry]) => [key, canonicalJson(entry)]),
+    );
+  }
+  return value;
+}
+
+function calculationFingerprint(calculation: PlanCalculation) {
+  return JSON.stringify(canonicalJson({
+    itemResolutions: calculation.itemResolutions,
+    returnMethod: calculation.returnMethod,
+    totalRefund: calculation.totalRefund,
+    totalAdditionalCost: calculation.totalAdditionalCost,
+    fees: calculation.fees,
+    blockedItems: calculation.blockedItems,
+    exactDiff: calculation.exactDiff,
+    summary: calculation.summary,
+  }));
+}
+
+function storedCalculation(row: PlanRow, actions: ActionRow[], order: Order): PlanCalculation {
+  return {
+    itemResolutions: actions.map((action) => hydrateAction(action, order)),
+    returnMethod: safeJson<DropOffOption | null>(row.return_method_json, null),
+    totalRefund: moneyString(row.total_refund_minor),
+    totalAdditionalCost: moneyString(row.total_additional_cost_minor),
+    fees: safeJson(row.fees_json, []),
+    blockedItems: safeJson(row.blocked_items_json, []),
+    exactDiff: safeJson(row.exact_diff_json, []),
+    summary: row.summary,
+  };
+}
+
+function immutablePlanGuard(workspaceId: string, row: PlanRow, actions: ActionRow[]) {
+  const actionChecks = actions.map(() => `EXISTS (
+    SELECT 1 FROM resolution_actions
+    WHERE workspace_id = ? AND plan_id = ? AND action_id = ?
+      AND json_array(
+        item_id, item_version, preferred_outcome, resolved_outcome, exchange_variant_id,
+        exchange_variant_label, fallback_outcome, refund_minor, additional_cost_minor, fee_minor,
+        policy_rule_ids_json, rationale, blocked_reason, status, created_at
+      ) = ?
+  )`).join(' AND ');
+  return {
+    sql: `EXISTS (
+        SELECT 1 FROM resolution_plans
+        WHERE workspace_id = ? AND plan_id = ?
+          AND json_array(
+            order_id, item_versions_json, intents_json, summary, total_refund_minor,
+            total_additional_cost_minor, return_method_json, fees_json, blocked_items_json,
+            exact_diff_json, expires_at, created_by
+          ) = ?
+      )
+      AND (SELECT COUNT(*) FROM resolution_actions WHERE workspace_id = ? AND plan_id = ?) = ?
+      ${actionChecks ? `AND ${actionChecks}` : ''}`,
+    bindings: [
+      workspaceId,
+      row.plan_id,
+      JSON.stringify([
+        row.order_id,
+        row.item_versions_json,
+        row.intents_json,
+        row.summary,
+        row.total_refund_minor,
+        row.total_additional_cost_minor,
+        row.return_method_json,
+        row.fees_json,
+        row.blocked_items_json,
+        row.exact_diff_json,
+        row.expires_at,
+        row.created_by,
+      ]),
+      workspaceId,
+      row.plan_id,
+      actions.length,
+      ...actions.flatMap((action) => [
+        workspaceId,
+        row.plan_id,
+        action.action_id,
+        JSON.stringify([
+          action.item_id,
+          action.item_version,
+          action.preferred_outcome,
+          action.resolved_outcome,
+          action.exchange_variant_id,
+          action.exchange_variant_label,
+          action.fallback_outcome,
+          action.refund_minor,
+          action.additional_cost_minor,
+          action.fee_minor,
+          action.policy_rule_ids_json,
+          action.rationale,
+          action.blocked_reason,
+          action.status,
+          action.created_at,
+        ]),
+      ]),
+    ],
+  };
+}
+
+async function assertCurrentPolicy(db: D1Database, workspaceId: string, resourceId: string, now: Date) {
+  const policy = await db
+    .prepare(`SELECT policy_version, effective_at, rules_json FROM return_policies
+      WHERE workspace_id = ? ORDER BY effective_at DESC, policy_version DESC LIMIT 1`)
+    .bind(workspaceId)
+    .first<{ policy_version: string; effective_at: string; rules_json: string }>();
+  const count = await db
+    .prepare('SELECT COUNT(*) AS count FROM return_policies WHERE workspace_id = ?')
+    .bind(workspaceId)
+    .first<{ count: number }>();
+  if (
+    !policy
+    || Number(count?.count ?? 0) !== 1
+    || policy.policy_version !== POLICY_VERSION
+    || policy.rules_json !== POLICY_RULES_JSON
+    || new Date(policy.effective_at).getTime() > now.getTime()
+  ) {
+    throw new WorkflowError(409, 'POLICY_CHANGED', 'The merchant return policy changed after this plan was staged.', {
+      resourceId,
+      requiredAction: 'Read the current options and stage a new plan.',
+    });
+  }
+}
+
+async function validateCurrentPlan(
+  db: D1Database,
+  workspaceId: string,
+  row: PlanRow,
+  actions: ActionRow[],
+  order: Order,
+  now: Date,
+) {
+  if (now.getTime() >= new Date(row.expires_at).getTime()) {
+    throw new WorkflowError(409, 'PLAN_EXPIRED', 'This plan expired before it could be used.', {
+      resourceId: row.plan_id,
+      currentVersion: planVersionLabel(row.plan_version),
+      requiredAction: 'Stage a new plan from the current order and options.',
+    });
+  }
+  await assertCurrentPolicy(db, workspaceId, row.plan_id, now);
+  if (row.policy_version !== POLICY_VERSION) {
+    throw new WorkflowError(409, 'POLICY_CHANGED', 'The staged plan references an outdated merchant policy.', {
+      resourceId: row.plan_id,
+      requiredAction: 'Read the current options and stage a new plan.',
+    });
+  }
+  const currentOrderVersion = Number(order.orderVersion.replace('order-v', ''));
+  const intents = safeJson<ResolutionIntent[]>(row.intents_json, []);
+  const stagedItemVersions = safeJson<Record<string, string>>(row.item_versions_json, {});
+  const currentItemVersions = Object.fromEntries(order.items.map((item) => [item.itemId, item.itemVersion]));
+  const staleAction = actions.find((action) => order.items.find((item) => item.itemId === action.item_id)?.itemVersion !== `item-v${action.item_version}`);
+  if (
+    currentOrderVersion !== row.expected_order_version
+    || actions.length !== order.items.length
+    || staleAction
+    || JSON.stringify(canonicalJson(stagedItemVersions)) !== JSON.stringify(canonicalJson(currentItemVersions))
+  ) {
+    throw new WorkflowError(409, 'STALE_ORDER', 'The order or one of its items changed after this plan was staged.', {
+      resourceId: row.order_id,
+      currentVersion: order.orderVersion,
+      requiredAction: 'Read the current order and options, then stage a new plan.',
+      retryable: true,
+    });
+  }
+  const method: ReturnMethodPreference = safeJson<DropOffOption | null>(row.return_method_json, null)?.type === 'mail'
+    ? 'mail'
+    : 'any_free_method';
+  const recalculated = calculateResolutionPlan(order, getReturnExchangeOptions(order, now), intents, method);
+  if (calculationFingerprint(recalculated) !== calculationFingerprint(storedCalculation(row, actions, order))) {
+    throw new WorkflowError(409, 'POLICY_CHANGED', 'The authoritative options no longer produce the staged plan.', {
+      resourceId: row.plan_id,
+      requiredAction: 'Read the current options and stage a new plan.',
+    });
+  }
+  return recalculated;
+}
+
+export async function stageResolutionPlan(
+  principal: Principal,
+  input: {
+    orderId: string;
+    expectedOrderVersion: number;
+    intents: ResolutionIntent[];
+    preferredReturnMethod: ReturnMethodPreference;
+  },
+  options?: { now?: Date },
+) {
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  const { row: orderRow, order } = await ownedOrder(db, workspaceId, input.orderId, now);
+  if (orderRow.order_version !== input.expectedOrderVersion) {
+    throw new WorkflowError(409, 'STALE_ORDER', 'The order changed before this plan was staged.', {
+      resourceId: input.orderId,
+      currentVersion: order.orderVersion,
+      requiredAction: 'Read the current order and options, then stage a new plan.',
+      retryable: true,
+    });
+  }
+  const knownItems = new Set(order.items.map((item) => item.itemId));
+  if (input.intents.some((intent) => !knownItems.has(intent.itemId))) {
+    throw new WorkflowError(400, 'INVALID_INPUT', 'At least one intent refers to an item outside this order.', {
+      resourceId: input.orderId,
+      requiredAction: 'Use only item IDs returned by get_order.',
+    });
+  }
+  await assertCurrentPolicy(db, workspaceId, input.orderId, now);
+  const count = await db
+    .prepare('SELECT COUNT(*) AS count FROM resolution_plans WHERE workspace_id = ?')
+    .bind(workspaceId)
+    .first<{ count: number }>();
+  if (Number(count?.count ?? 0) >= MAX_PLANS_PER_WORKSPACE) {
+    throw new WorkflowError(429, 'PLAN_LIMIT_REACHED', 'This synthetic workspace reached its plan history limit.', {
+      requiredAction: 'Use the page-only reset control before staging another plan.',
     });
   }
 
-  const requested = input.requestIds?.length
-    ? input.requestIds.map((id) => snapshot.requests.find((request) => request.id === id))
-    : snapshot.requests.filter((request) => request.status === 'stalled');
-  if (requested.some((request) => !request)) {
-    throw new WorkflowError(404, 'request_not_found', 'At least one requested record is not in this workspace.');
-  }
-  const requests = requested.filter((request): request is IntakeRequest => Boolean(request));
-  if (requests.length === 0) {
-    throw new WorkflowError(422, 'no_requests_selected', 'No requests were selected for recovery staging.');
-  }
-
-  const batchId = `RB-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const calculation = calculateResolutionPlan(order, getReturnExchangeOptions(order, now), input.intents, input.preferredReturnMethod);
+  const planId = `PLAN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   const createdAt = now.toISOString();
-  const decisions = requests.map((request) => ({ request, decision: evaluateRecoveryPolicy(request, now) }));
-  const expectedVersionSum = snapshot.requests.reduce((sum, request) => sum + request.version, 0);
-  const expectedMaxVersion = snapshot.requests.reduce((max, request) => Math.max(max, request.version), 0);
+  const expiresAt = new Date(now.getTime() + PLAN_TTL_MS).toISOString();
+  const sequence = await nextAuditSequence(db, workspaceId);
+  const argumentHash = await hashArguments(input);
+  const audit = auditStatement(db, workspaceId, sequence, {
+    eventType: 'resolution_plan_staged',
+    toolName: 'stage_resolution_plan',
+    resourceType: 'resolution_plan',
+    resourceId: planId,
+    resourceVersionAfter: planVersionLabel(1),
+    actorId: principal.id,
+    argumentsHash: argumentHash,
+    details: {
+      orderId: input.orderId,
+      orderVersion: order.orderVersion,
+      blockedItems: calculation.blockedItems.length,
+      submitted: false,
+    },
+    createdAt,
+  });
+  const itemChecks = order.items.map(() => `EXISTS (
+    SELECT 1 FROM order_items WHERE workspace_id = ? AND order_id = ? AND item_id = ? AND item_version = ?
+  )`).join(' AND ');
+  const itemBindings = order.items.flatMap((item) => [
+    workspaceId,
+    input.orderId,
+    item.itemId,
+    Number(item.itemVersion.replace('item-v', '')),
+  ]);
   const guard = mutationGuard(
     db,
-    access.clinicId,
+    workspaceId,
     createdAt,
-    `NOT EXISTS (
-        SELECT 1 FROM recovery_batches WHERE workspace_id = ? AND stage_idempotency_key = ?
-      )
-      AND (SELECT COUNT(*) FROM recovery_batches WHERE workspace_id = ?) < ?
-      AND (SELECT COUNT(*) FROM intake_requests WHERE workspace_id = ?) = ?
-      AND (SELECT COALESCE(SUM(version), 0) FROM intake_requests WHERE workspace_id = ?) = ?
-      AND (SELECT COALESCE(MAX(version), 0) FROM intake_requests WHERE workspace_id = ?) = ?`,
+    `EXISTS (SELECT 1 FROM orders WHERE workspace_id = ? AND order_id = ? AND order_version = ?)
+      AND EXISTS (SELECT 1 FROM return_policies WHERE workspace_id = ? AND policy_version = ? AND rules_json = ?)
+      AND (SELECT COUNT(*) FROM return_policies WHERE workspace_id = ?) = 1
+      AND (SELECT COUNT(*) FROM resolution_plans WHERE workspace_id = ?) < ?
+      AND ${itemChecks}`,
     [
-      access.clinicId,
-      input.idempotencyKey,
-      access.clinicId,
-      MAX_BATCHES_PER_CLINIC,
-      access.clinicId,
-      snapshot.requests.length,
-      access.clinicId,
-      expectedVersionSum,
-      access.clinicId,
-      expectedMaxVersion,
+      workspaceId,
+      input.orderId,
+      input.expectedOrderVersion,
+      workspaceId,
+      POLICY_VERSION,
+      POLICY_RULES_JSON,
+      workspaceId,
+      workspaceId,
+      MAX_PLANS_PER_WORKSPACE,
+      ...itemBindings,
     ],
   );
-  const sequence = await nextAuditSequence(db, access.clinicId);
   try {
     await db.batch([
       guard.acquire,
       db
-        .prepare(`INSERT INTO recovery_batches
-          (workspace_id, id, status, queue_revision, version, policy_version, stage_idempotency_key, created_by, created_at)
-          VALUES (?, ?, 'draft', ?, 1, ?, ?, ?, ?)`)
-        .bind(access.clinicId, batchId, snapshot.queueRevision, POLICY_VERSION, input.idempotencyKey, principal.id, createdAt),
-      ...decisions.map(({ request, decision }) =>
-        db
-          .prepare(`INSERT INTO recovery_actions
-            (workspace_id, id, batch_id, request_id, request_version, policy_version, rule_id, action_type,
-              rationale, blocked_reason, preview, status, idempotency_key, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(
-            access.clinicId,
-            crypto.randomUUID(),
-            batchId,
-            request.id,
-            request.version,
-            decision.policyVersion,
-            decision.ruleId,
-            decision.action,
-            decision.rationale,
-            decision.blockedReason,
-            decision.preview,
-            decision.allowed ? 'proposed' : 'blocked',
-            `${input.idempotencyKey}:${request.id}`,
-            createdAt,
-          ),
-      ),
-      auditStatement(db, access.clinicId, sequence, {
-        eventType: 'recovery_plan_staged',
-        actorId: principal.id,
-        toolName: 'stage_recovery_plan',
-        entityType: 'recovery_batch',
-        entityId: batchId,
-        details: {
-          queueRevision: snapshot.queueRevision,
-          proposed: decisions.filter(({ decision }) => decision.allowed).length,
-          blocked: decisions.filter(({ decision }) => !decision.allowed).length,
-        },
-        createdAt,
-      }),
-      guard.release,
-    ]);
-  } catch (error) {
-    if (isMutationGuardFailure(error)) {
-      throw new WorkflowError(409, 'stage_conflict', 'The queue, idempotency state, or clinic batch capacity changed before staging completed.');
-    }
-    throw error;
-  }
-  const { batch } = await ownedBatch(db, access.clinicId, batchId);
-  return { batch, workspace: await snapshotFromDb(db, principal, access, now) };
-}
-
-async function validateDraftStillCurrent(
-  db: D1Database,
-  principal: Principal,
-  access: ClinicAccess,
-  batch: RecoveryBatch,
-  now: Date,
-) {
-  if (batch.policyVersion !== POLICY_VERSION || batch.actions.some((action) => action.policyVersion !== POLICY_VERSION)) {
-    throw new WorkflowError(409, 'stale_policy_version', 'The recovery policy changed after this batch was staged. Stage a new plan before approval or apply.', {
-      stagedPolicyVersion: batch.policyVersion,
-      currentPolicyVersion: POLICY_VERSION,
-    });
-  }
-  const snapshot = await snapshotFromDb(db, principal, access, now);
-  if (snapshot.queueRevision !== batch.queueRevision) {
-    throw new WorkflowError(409, 'stale_recovery_batch', 'The queue changed after this batch was staged.', {
-      stagedRevision: batch.queueRevision,
-      currentRevision: snapshot.queueRevision,
-    });
-  }
-  for (const action of batch.actions) {
-    const request = snapshot.requests.find((candidate) => candidate.id === action.requestId);
-    if (!request || request.version !== action.requestVersion) {
-      throw new WorkflowError(409, 'stale_request_version', `Request ${action.requestId} changed after staging.`);
-    }
-    const decision = evaluateRecoveryPolicy(request, now);
-    if (decision.ruleId !== action.ruleId || decision.action !== action.actionType || decision.allowed !== (action.status === 'proposed')) {
-      throw new WorkflowError(409, 'policy_result_changed', `Policy no longer permits the staged result for ${action.requestId}.`);
-    }
-  }
-  return snapshot;
-}
-
-export async function decideRecoveryBatch(
-  principal: Principal,
-  input: { batchId: string; expectedBatchVersion: number; decision: 'approve' | 'reject'; reason?: string },
-) {
-  const now = new Date();
-  const { db, access } = await readyRepository(principal, now);
-  requireClinicCapability(access.role, 'decide');
-  const { batch } = await ownedBatch(db, access.clinicId, input.batchId);
-  if (batch.status !== 'draft') {
-    throw new WorkflowError(409, 'batch_already_decided', `This batch is already ${batch.status}.`);
-  }
-  if (batch.version !== input.expectedBatchVersion) {
-    throw new WorkflowError(409, 'stale_batch_version', 'The batch version changed before this decision.', {
-      expected: input.expectedBatchVersion,
-      current: batch.version,
-    });
-  }
-  let approvalSnapshot: WorkspaceSnapshot | null = null;
-  if (input.decision === 'approve') {
-    if (batch.proposedCount === 0) {
-      throw new WorkflowError(422, 'no_actions_to_approve', 'This batch contains no policy-allowed actions.');
-    }
-    approvalSnapshot = await validateDraftStillCurrent(db, principal, access, batch, now);
-  }
-  const decidedAt = now.toISOString();
-  const sequence = await nextAuditSequence(db, access.clinicId);
-  const approvalVersionSum = approvalSnapshot?.requests.reduce((sum, request) => sum + request.version, 0) ?? 0;
-  const approvalMaxVersion = approvalSnapshot?.requests.reduce((max, request) => Math.max(max, request.version), 0) ?? 0;
-  const guard = input.decision === 'approve'
-    ? mutationGuard(
-        db,
-        access.clinicId,
-        decidedAt,
-        `EXISTS (
-            SELECT 1 FROM recovery_batches
-            WHERE workspace_id = ? AND id = ? AND status = 'draft' AND version = ? AND policy_version = ?
-          )
-          AND (SELECT COUNT(*) FROM intake_requests WHERE workspace_id = ?) = ?
-          AND (SELECT COALESCE(SUM(version), 0) FROM intake_requests WHERE workspace_id = ?) = ?
-          AND (SELECT COALESCE(MAX(version), 0) FROM intake_requests WHERE workspace_id = ?) = ?
-          AND NOT EXISTS (
-            SELECT 1 FROM recovery_actions a
-            LEFT JOIN intake_requests r ON r.workspace_id = a.workspace_id AND r.id = a.request_id
-            WHERE a.workspace_id = ? AND a.batch_id = ?
-              AND (r.id IS NULL OR r.version <> a.request_version OR a.policy_version <> ?)
-          )`,
-        [
-          access.clinicId,
-          batch.id,
-          input.expectedBatchVersion,
-          POLICY_VERSION,
-          access.clinicId,
-          approvalSnapshot!.requests.length,
-          access.clinicId,
-          approvalVersionSum,
-          access.clinicId,
-          approvalMaxVersion,
-          access.clinicId,
-          batch.id,
-          POLICY_VERSION,
-        ],
-      )
-    : mutationGuard(
-        db,
-        access.clinicId,
-        decidedAt,
-        "EXISTS (SELECT 1 FROM recovery_batches WHERE workspace_id = ? AND id = ? AND status = 'draft' AND version = ?)",
-        [access.clinicId, batch.id, input.expectedBatchVersion],
-      );
-  const statement = input.decision === 'approve'
-    ? db
-        .prepare(`UPDATE recovery_batches SET status = 'approved', version = version + 1, approved_by = ?, approved_at = ?
-          WHERE workspace_id = ? AND id = ? AND status = 'draft' AND version = ?`)
-        .bind(principal.id, decidedAt, access.clinicId, batch.id, input.expectedBatchVersion)
-    : db
-        .prepare(`UPDATE recovery_batches SET status = 'rejected', version = version + 1, rejected_by = ?, rejected_at = ?, rejection_reason = ?
-          WHERE workspace_id = ? AND id = ? AND status = 'draft' AND version = ?`)
-        .bind(principal.id, decidedAt, input.reason?.trim() || null, access.clinicId, batch.id, input.expectedBatchVersion);
-  let results: D1Result[];
-  try {
-    results = await db.batch([
-      guard.acquire,
-      statement,
-      auditStatement(db, access.clinicId, sequence, {
-        eventType: input.decision === 'approve' ? 'recovery_batch_approved' : 'recovery_batch_rejected',
-        actorId: principal.id,
-        entityType: 'recovery_batch',
-        entityId: batch.id,
-        details: { version: batch.version + 1, reason: input.reason?.trim() || null },
-        createdAt: decidedAt,
-      }),
-      guard.release,
-    ]);
-  } catch (error) {
-    if (isMutationGuardFailure(error)) {
-      throw new WorkflowError(409, 'decision_conflict', 'The batch or queue changed before this decision completed.');
-    }
-    throw error;
-  }
-  if (Number(results[1].meta.changes ?? 0) !== 1) {
-    throw new WorkflowError(409, 'decision_conflict', 'Another decision changed this batch first.');
-  }
-  const updated = await ownedBatch(db, access.clinicId, batch.id);
-  return { batch: updated.batch, workspace: await snapshotFromDb(db, principal, access, now) };
-}
-
-export async function applyRecoveryBatch(
-  principal: Principal,
-  input: { batchId: string; expectedBatchVersion: number; idempotencyKey: string },
-) {
-  const now = new Date();
-  const { db, access } = await readyRepository(principal, now);
-  requireClinicCapability(access.role, 'apply');
-  const { row, batch } = await ownedBatch(db, access.clinicId, input.batchId);
-  if (batch.status === 'applied') {
-    throw new WorkflowError(409, 'duplicate_batch_application', 'This recovery batch was already applied.', {
-      appliedAt: batch.appliedAt,
-    });
-  }
-  if (batch.status !== 'approved') {
-    throw new WorkflowError(409, 'batch_not_approved', `This batch is ${batch.status}; page approval is required before apply.`);
-  }
-  if (row.applied_idempotency_key === input.idempotencyKey) {
-    throw new WorkflowError(409, 'duplicate_batch_application', 'This apply request was already used.');
-  }
-  if (batch.version !== input.expectedBatchVersion) {
-    throw new WorkflowError(409, 'stale_batch_version', 'The batch version changed before apply.', {
-      expected: input.expectedBatchVersion,
-      current: batch.version,
-    });
-  }
-
-  const snapshot = await validateDraftStillCurrent(db, principal, access, batch, now);
-  const proposed = batch.actions.filter((action) => action.status === 'proposed');
-  if (proposed.length === 0) {
-    throw new WorkflowError(422, 'no_actions_to_apply', 'This batch contains no approved actions.');
-  }
-  const appliedAt = now.toISOString();
-  const expectedVersionSum = snapshot.requests.reduce((sum, request) => sum + request.version, 0);
-  const expectedMaxVersion = snapshot.requests.reduce((max, request) => Math.max(max, request.version), 0);
-  const guard = mutationGuard(
-    db,
-    access.clinicId,
-    appliedAt,
-    `EXISTS (
-        SELECT 1 FROM recovery_batches
-        WHERE workspace_id = ? AND id = ? AND status = 'approved' AND version = ? AND policy_version = ?
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM recovery_batches
-        WHERE workspace_id = ? AND applied_idempotency_key = ?
-      )
-      AND (SELECT COUNT(*) FROM intake_requests WHERE workspace_id = ?) = ?
-      AND (SELECT COALESCE(SUM(version), 0) FROM intake_requests WHERE workspace_id = ?) = ?
-      AND (SELECT COALESCE(MAX(version), 0) FROM intake_requests WHERE workspace_id = ?) = ?
-      AND NOT EXISTS (
-        SELECT 1 FROM recovery_actions a
-        LEFT JOIN intake_requests r ON r.workspace_id = a.workspace_id AND r.id = a.request_id
-        WHERE a.workspace_id = ? AND a.batch_id = ?
-          AND (
-            r.id IS NULL OR r.version <> a.request_version OR a.policy_version <> ?
-            OR a.status NOT IN ('proposed', 'blocked')
-          )
-      )`,
-    [
-      access.clinicId,
-      batch.id,
-      input.expectedBatchVersion,
-      POLICY_VERSION,
-      access.clinicId,
-      input.idempotencyKey,
-      access.clinicId,
-      snapshot.requests.length,
-      access.clinicId,
-      expectedVersionSum,
-      access.clinicId,
-      expectedMaxVersion,
-      access.clinicId,
-      batch.id,
-      POLICY_VERSION,
-    ],
-  );
-  let sequence = await nextAuditSequence(db, access.clinicId, proposed.length + 1);
-  const statements: D1PreparedStatement[] = [guard.acquire];
-  const requestUpdateIndexes: number[] = [];
-  const actionUpdateIndexes: number[] = [];
-  for (const action of proposed) {
-    const request = snapshot.requests.find((candidate) => candidate.id === action.requestId)!;
-    requestUpdateIndexes.push(statements.length);
-    if (action.actionType === 'manual_staff_review') {
-      statements.push(
-        db
-          .prepare(`UPDATE intake_requests SET status = 'waiting_on_staff', version = version + 1, updated_at = ?
-            WHERE workspace_id = ? AND id = ? AND version = ?`)
-          .bind(appliedAt, access.clinicId, request.id, request.version),
-      );
-    } else {
-      statements.push(
-        db
-          .prepare(`UPDATE intake_requests SET last_outreach_at = ?, outreach_count = outreach_count + 1,
-              version = version + 1, updated_at = ?
-            WHERE workspace_id = ? AND id = ? AND version = ?`)
-          .bind(appliedAt, appliedAt, access.clinicId, request.id, request.version),
-      );
-    }
-    actionUpdateIndexes.push(statements.length);
-    statements.push(
-      db
-        .prepare(`UPDATE recovery_actions SET status = 'applied', applied_at = ?
-          WHERE workspace_id = ? AND id = ? AND status = 'proposed'`)
-        .bind(appliedAt, access.clinicId, action.id),
-      auditStatement(db, access.clinicId, sequence++, {
-        eventType: action.actionType === 'manual_staff_review' ? 'staff_review_staged' : 'simulated_outreach_recorded',
-        actorId: principal.id,
-        toolName: 'apply_approved_recovery_batch',
-        entityType: 'intake_request',
-        entityId: request.id,
-        details: { batchId: batch.id, actionType: action.actionType, ruleId: action.ruleId, simulated: true },
-        createdAt: appliedAt,
-      }),
-    );
-  }
-  const batchUpdateIndex = statements.length;
-  statements.push(
-    db
-      .prepare(`UPDATE recovery_batches SET status = 'applied', version = version + 1,
-          applied_idempotency_key = ?, applied_at = ?
-        WHERE workspace_id = ? AND id = ? AND status = 'approved' AND version = ?`)
-      .bind(input.idempotencyKey, appliedAt, access.clinicId, batch.id, input.expectedBatchVersion),
-    auditStatement(db, access.clinicId, sequence, {
-      eventType: 'recovery_batch_applied',
-      actorId: principal.id,
-      toolName: 'apply_approved_recovery_batch',
-      entityType: 'recovery_batch',
-      entityId: batch.id,
-      details: { appliedActions: proposed.length, simulated: true },
-      createdAt: appliedAt,
-    }),
-    guard.release,
-  );
-  let results: D1Result[];
-  try {
-    results = await db.batch(statements);
-  } catch (error) {
-    if (isMutationGuardFailure(error)) {
-      throw new WorkflowError(409, 'atomic_apply_conflict', 'The batch, queue, request versions, or idempotency state changed before apply completed.');
-    }
-    throw error;
-  }
-  const guardedUpdates = [...requestUpdateIndexes, ...actionUpdateIndexes, batchUpdateIndex];
-  if (guardedUpdates.some((index) => Number(results[index].meta.changes ?? 0) !== 1)) {
-    throw new WorkflowError(409, 'atomic_apply_conflict', 'A request changed during apply; no retry was attempted.');
-  }
-  const updated = await ownedBatch(db, access.clinicId, batch.id);
-  return { batch: updated.batch, appliedActions: proposed.length, workspace: await snapshotFromDb(db, principal, access, now) };
-}
-
-export async function completeSyntheticInbound(principal: Principal, input: { requestId: string; eventKey: string }) {
-  const now = new Date();
-  const { db, access } = await readyRepository(principal, now);
-  requireClinicCapability(access.role, 'complete_inbound');
-  if (input.eventKey.startsWith('reset:')) {
-    throw new WorkflowError(400, 'reserved_inbound_event_key', 'Synthetic inbound event keys cannot use the reset namespace.');
-  }
-  const duplicate = await db
-    .prepare('SELECT id FROM inbound_events WHERE workspace_id = ? AND event_key = ?')
-    .bind(access.clinicId, input.eventKey)
-    .first<{ id: string }>();
-  if (duplicate) throw new WorkflowError(409, 'duplicate_inbound_event', 'This synthetic inbound event was already processed.');
-  const row = await db
-    .prepare(`SELECT id, status, missing_step, stalled_since, last_outreach_at, outreach_count, version, created_at, updated_at
-      FROM intake_requests WHERE workspace_id = ? AND id = ?`)
-    .bind(access.clinicId, input.requestId)
-    .first<RequestRow>();
-  if (!row) throw new WorkflowError(404, 'request_not_found', 'The request was not found in this workspace.');
-  if (row.status !== 'stalled') {
-    throw new WorkflowError(409, 'inbound_transition_not_allowed', `Request ${row.id} is already ${row.status}.`);
-  }
-  const eligibleAction = await db
-    .prepare(`SELECT a.id AS action_id, a.batch_id
-      FROM recovery_actions a
-      INNER JOIN recovery_batches b
-        ON b.workspace_id = a.workspace_id AND b.id = a.batch_id
-      WHERE a.workspace_id = ? AND a.request_id = ? AND a.status = 'applied'
-        AND a.action_type IS NOT NULL AND a.action_type <> 'manual_staff_review'
-        AND b.status = 'applied'
-      ORDER BY a.applied_at DESC LIMIT 1`)
-    .bind(access.clinicId, row.id)
-    .first<{ action_id: string; batch_id: string }>();
-  if (!eligibleAction) {
-    throw new WorkflowError(409, 'inbound_recovery_not_applied', 'Synthetic inbound completion requires an applied, non-manual recovery action for this request.');
-  }
-  const createdAt = now.toISOString();
-  const guard = mutationGuard(
-    db,
-    access.clinicId,
-    createdAt,
-    `NOT EXISTS (SELECT 1 FROM inbound_events WHERE workspace_id = ? AND event_key = ?)
-      AND EXISTS (
-        SELECT 1 FROM intake_requests
-        WHERE workspace_id = ? AND id = ? AND status = 'stalled' AND version = ?
-      )
-      AND EXISTS (
-        SELECT 1 FROM recovery_actions a
-        INNER JOIN recovery_batches b
-          ON b.workspace_id = a.workspace_id AND b.id = a.batch_id
-        WHERE a.workspace_id = ? AND a.id = ? AND a.batch_id = ? AND a.request_id = ?
-          AND a.status = 'applied' AND a.action_type IS NOT NULL AND a.action_type <> 'manual_staff_review'
-          AND b.status = 'applied'
-      )`,
-    [
-      access.clinicId,
-      input.eventKey,
-      access.clinicId,
-      row.id,
-      row.version,
-      access.clinicId,
-      eligibleAction.action_id,
-      eligibleAction.batch_id,
-      row.id,
-    ],
-  );
-  const sequence = await nextAuditSequence(db, access.clinicId);
-  let results: D1Result[];
-  try {
-    results = await db.batch([
-      guard.acquire,
-      db
-        .prepare(`UPDATE intake_requests SET status = 'ready_for_staff_review', missing_step = NULL,
-            version = version + 1, updated_at = ?
-          WHERE workspace_id = ? AND id = ? AND status = 'stalled' AND version = ?`)
-        .bind(createdAt, access.clinicId, row.id, row.version),
-      db
-        .prepare(`INSERT INTO inbound_events
-          (workspace_id, id, event_key, request_id, event_type, payload_json, created_at)
-          VALUES (?, ?, ?, ?, 'synthetic_intake_completed', ?, ?)`)
+        .prepare(`INSERT INTO resolution_plans
+          (workspace_id, plan_id, order_id, plan_version, expected_order_version, policy_version,
+            item_versions_json, intents_json, status, summary, total_refund_minor, total_additional_cost_minor,
+            return_method_json, fees_json, blocked_items_json, exact_diff_json, expires_at, created_by,
+            created_at, updated_at)
+          VALUES (?, ?, ?, 1, ?, ?, ?, ?, 'staged', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(
-          access.clinicId,
-          crypto.randomUUID(),
-          input.eventKey,
-          row.id,
-          JSON.stringify({ synthetic: true, batchId: eligibleAction.batch_id, actionId: eligibleAction.action_id }),
+          workspaceId,
+          planId,
+          input.orderId,
+          input.expectedOrderVersion,
+          POLICY_VERSION,
+          JSON.stringify(Object.fromEntries(order.items.map((item) => [item.itemId, item.itemVersion]))),
+          JSON.stringify(input.intents),
+          calculation.summary,
+          parseMoney(calculation.totalRefund),
+          parseMoney(calculation.totalAdditionalCost),
+          calculation.returnMethod ? JSON.stringify(calculation.returnMethod) : null,
+          JSON.stringify(calculation.fees),
+          JSON.stringify(calculation.blockedItems),
+          JSON.stringify(calculation.exactDiff),
+          expiresAt,
+          principal.id,
+          createdAt,
           createdAt,
         ),
-      auditStatement(db, access.clinicId, sequence, {
-        eventType: 'synthetic_inbound_completed',
-        actorId: principal.id,
-        entityType: 'intake_request',
-        entityId: row.id,
-        details: { eventKey: input.eventKey, batchId: eligibleAction.batch_id, actionId: eligibleAction.action_id, from: 'stalled', to: 'ready_for_staff_review', synthetic: true },
-        createdAt,
-      }),
+      ...calculation.itemResolutions.map((resolution) => db
+        .prepare(`INSERT INTO resolution_actions
+          (workspace_id, action_id, plan_id, item_id, item_version, preferred_outcome, resolved_outcome,
+            exchange_variant_id, exchange_variant_label, fallback_outcome, refund_minor, additional_cost_minor,
+            fee_minor, policy_rule_ids_json, rationale, blocked_reason, status, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(
+          workspaceId,
+          crypto.randomUUID(),
+          planId,
+          resolution.itemId,
+          Number(resolution.itemVersion.replace('item-v', '')),
+          resolution.preferredOutcome,
+          resolution.resolvedOutcome,
+          resolution.exchangeVariantId,
+          resolution.exchangeVariantLabel,
+          resolution.fallbackOutcome,
+          parseMoney(resolution.refundAmount),
+          parseMoney(resolution.additionalCost),
+          parseMoney(resolution.fee),
+          JSON.stringify(resolution.policyRuleIds),
+          resolution.rationale,
+          resolution.blockedReason,
+          resolution.resolvedOutcome === 'blocked' ? 'blocked' : 'planned',
+          createdAt,
+        )),
+      audit.statement,
       guard.release,
     ]);
   } catch (error) {
     if (isMutationGuardFailure(error)) {
-      throw new WorkflowError(409, 'inbound_transition_conflict', 'The request, applied recovery action, or event key changed before inbound completion.');
+      throw new WorkflowError(409, 'STALE_ORDER', 'The order changed while this plan was being staged.', {
+        resourceId: input.orderId,
+        requiredAction: 'Read the current order and options, then stage a new plan.',
+        retryable: true,
+      });
     }
     throw error;
   }
-  if (Number(results[1].meta.changes ?? 0) !== 1) {
-    throw new WorkflowError(409, 'inbound_transition_conflict', 'The request changed before inbound completion.');
-  }
-  return { requestId: row.id, status: 'ready_for_staff_review' as const, workspace: await snapshotFromDb(db, principal, access, now) };
+  const updated = await ownedPlan(db, workspaceId, planId, principal, now);
+  return { plan: updated.plan, workspace: await snapshotFromDb(db, workspaceId, principal, now) };
 }
 
-export async function resetDemoWorkspace(principal: Principal, input: { idempotencyKey: string }) {
-  const now = new Date();
-  const { db, access } = await readyRepository(principal, now);
-  requireClinicCapability(access.role, 'reset');
-  const marker = `reset:${input.idempotencyKey}`;
-  const duplicate = await db
-    .prepare('SELECT id FROM inbound_events WHERE workspace_id = ? AND event_key = ?')
-    .bind(access.clinicId, marker)
-    .first<{ id: string }>();
-  if (duplicate) throw new WorkflowError(409, 'duplicate_reset_request', 'This demo reset was already applied.');
-  const createdAt = now.toISOString();
-  const sequence = await nextAuditSequence(db, access.clinicId);
-  await db.batch([
-    db.prepare('DELETE FROM recovery_actions WHERE workspace_id = ?').bind(access.clinicId),
-    db.prepare('DELETE FROM recovery_batches WHERE workspace_id = ?').bind(access.clinicId),
-    db.prepare('DELETE FROM intake_requests WHERE workspace_id = ?').bind(access.clinicId),
-    db.prepare('DELETE FROM inbound_events WHERE workspace_id = ?').bind(access.clinicId),
-    ...seedStatements(db, access.clinicId, now),
-    db
-      .prepare(`INSERT INTO inbound_events
-        (workspace_id, id, event_key, request_id, event_type, payload_json, created_at)
-        VALUES (?, ?, ?, '*', 'demo_reset', ?, ?)`) 
-      .bind(access.clinicId, crypto.randomUUID(), marker, JSON.stringify({ synthetic: true }), createdAt),
-    auditStatement(db, access.clinicId, sequence, {
-      eventType: 'demo_reset',
+export async function getResolutionPlan(
+  principal: Principal,
+  planId: string,
+  options?: { auditTool?: string | null; now?: Date },
+) {
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  await assertCurrentPolicy(db, workspaceId, planId, now);
+  const current = await ownedPlan(db, workspaceId, planId, principal, now);
+  if (options?.auditTool) {
+    const sequence = await nextAuditSequence(db, workspaceId);
+    const audit = auditStatement(db, workspaceId, sequence, {
+      eventType: 'resolution_plan_read',
+      toolName: options.auditTool,
+      resourceType: 'resolution_plan',
+      resourceId: planId,
+      resourceVersionAfter: current.plan.planVersion,
       actorId: principal.id,
-      entityType: 'workspace',
-      details: { records: 6, synthetic: true },
-      createdAt,
-    }),
+      details: { status: current.plan.status, approvalStatus: current.plan.approvalStatus },
+      createdAt: now.toISOString(),
+    });
+    await audit.statement.run();
+  }
+  return { plan: current.plan, workspace: await snapshotFromDb(db, workspaceId, principal, now) };
+}
+
+export async function decideResolutionPlan(
+  principal: Principal,
+  input: { planId: string; expectedPlanVersion: number; decision: 'approve' | 'reject'; reason?: string },
+  options?: { now?: Date },
+) {
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  const current = await ownedPlan(db, workspaceId, input.planId, principal, now);
+  if (current.row.status === 'rejected') {
+    throw new WorkflowError(409, 'PLAN_REJECTED', 'This plan was already rejected.', {
+      resourceId: input.planId,
+      requiredAction: 'Stage a new plan if the shopper wants to continue.',
+    });
+  }
+  if (current.row.status !== 'staged') {
+    throw new WorkflowError(409, 'STALE_PLAN', `This plan is already ${current.row.status}.`, {
+      resourceId: input.planId,
+      currentVersion: planVersionLabel(current.row.plan_version),
+      requiredAction: 'Read the current plan state before deciding what to do next.',
+    });
+  }
+  if (current.row.plan_version !== input.expectedPlanVersion) {
+    throw new WorkflowError(409, 'STALE_PLAN', 'The plan version changed before the page decision.', {
+      resourceId: input.planId,
+      currentVersion: planVersionLabel(current.row.plan_version),
+      requiredAction: 'Review the latest plan version on the page.',
+    });
+  }
+  await validateCurrentPlan(db, workspaceId, current.row, current.actions, current.order, now);
+  if (input.decision === 'approve') {
+    if (current.plan.blockedItems.length > 0) {
+      throw new WorkflowError(422, 'INVALID_INPUT', 'A plan with blocked items cannot be approved.', {
+        resourceId: input.planId,
+        requiredAction: 'Revise the item choices and stage a plan with no blocked items.',
+      });
+    }
+  }
+
+  const decidedAt = now.toISOString();
+  const sequence = await nextAuditSequence(db, workspaceId);
+  const audit = auditStatement(db, workspaceId, sequence, {
+    eventType: input.decision === 'approve' ? 'resolution_plan_approved' : 'resolution_plan_rejected',
+    resourceType: 'resolution_plan',
+    resourceId: input.planId,
+    resourceVersionBefore: planVersionLabel(input.expectedPlanVersion),
+    resourceVersionAfter: planVersionLabel(input.expectedPlanVersion),
+    actorId: principal.id,
+    argumentsHash: await hashArguments({ ...input, reason: input.reason ? '[provided]' : null }),
+    details: { pageOnly: true, reasonProvided: Boolean(input.reason) },
+    createdAt: decidedAt,
+  });
+  const itemChecks = current.order.items.map(() => `EXISTS (
+    SELECT 1 FROM order_items WHERE workspace_id = ? AND order_id = ? AND item_id = ? AND item_version = ?
+  )`).join(' AND ');
+  const itemBindings = current.order.items.flatMap((item) => [
+    workspaceId,
+    current.row.order_id,
+    item.itemId,
+    Number(item.itemVersion.replace('item-v', '')),
   ]);
-  return { reset: true as const, workspace: await snapshotFromDb(db, principal, access, now) };
+  const contentGuard = immutablePlanGuard(workspaceId, current.row, current.actions);
+  const guardAt = options?.now ? decidedAt : new Date().toISOString();
+  const approvalCondition = input.decision === 'approve'
+    ? `EXISTS (
+        SELECT 1 FROM resolution_plans
+        WHERE workspace_id = ? AND plan_id = ? AND status = 'staged' AND plan_version = ?
+          AND expected_order_version = ? AND policy_version = ? AND expires_at > ?
+      )
+      AND EXISTS (SELECT 1 FROM orders WHERE workspace_id = ? AND order_id = ? AND order_version = ?)
+      AND EXISTS (SELECT 1 FROM return_policies WHERE workspace_id = ? AND policy_version = ? AND rules_json = ?)
+      AND (SELECT COUNT(*) FROM return_policies WHERE workspace_id = ?) = 1
+      AND ${itemChecks}
+      AND ${contentGuard.sql}`
+    : `EXISTS (
+        SELECT 1 FROM resolution_plans
+        WHERE workspace_id = ? AND plan_id = ? AND status = 'staged' AND plan_version = ?
+      )
+      AND ${contentGuard.sql}`;
+  const approvalBindings = input.decision === 'approve'
+    ? [
+        workspaceId,
+        input.planId,
+        input.expectedPlanVersion,
+        current.row.expected_order_version,
+        POLICY_VERSION,
+        guardAt,
+        workspaceId,
+        current.row.order_id,
+        current.row.expected_order_version,
+        workspaceId,
+        POLICY_VERSION,
+        POLICY_RULES_JSON,
+        workspaceId,
+        ...itemBindings,
+        ...contentGuard.bindings,
+      ]
+    : [workspaceId, input.planId, input.expectedPlanVersion, ...contentGuard.bindings];
+  const guard = mutationGuard(db, workspaceId, decidedAt, approvalCondition, approvalBindings);
+  const decisionStatement = input.decision === 'approve'
+    ? db
+        .prepare(`UPDATE resolution_plans SET status = 'approved', approved_by = ?, approved_plan_version = ?,
+            approved_at = ?, updated_at = ?
+          WHERE workspace_id = ? AND plan_id = ? AND status = 'staged' AND plan_version = ?`)
+        .bind(principal.id, input.expectedPlanVersion, decidedAt, decidedAt, workspaceId, input.planId, input.expectedPlanVersion)
+    : db
+        .prepare(`UPDATE resolution_plans SET status = 'rejected', rejected_by = ?, rejected_at = ?,
+            rejection_reason = ?, updated_at = ?
+          WHERE workspace_id = ? AND plan_id = ? AND status = 'staged' AND plan_version = ?`)
+        .bind(principal.id, decidedAt, input.reason?.trim() || null, decidedAt, workspaceId, input.planId, input.expectedPlanVersion);
+  try {
+    await db.batch([guard.acquire, decisionStatement, audit.statement, guard.release]);
+  } catch (error) {
+    if (isMutationGuardFailure(error)) {
+      const latest = await ownedPlan(db, workspaceId, input.planId, principal, now);
+      await validateCurrentPlan(
+        db,
+        workspaceId,
+        latest.row,
+        latest.actions,
+        latest.order,
+        options?.now ?? new Date(),
+      );
+      throw new WorkflowError(409, 'STALE_PLAN', 'The plan or order changed before the page decision completed.', {
+        resourceId: input.planId,
+        requiredAction: 'Refresh the page and review the current plan state.',
+        retryable: true,
+      });
+    }
+    throw error;
+  }
+  const updated = await ownedPlan(db, workspaceId, input.planId, principal, now);
+  return { plan: updated.plan, workspace: await snapshotFromDb(db, workspaceId, principal, now) };
+}
+
+async function existingExecution(db: D1Database, workspaceId: string, planId: string, idempotencyKey: string) {
+  return db
+    .prepare(`SELECT execution_id FROM resolution_executions
+      WHERE workspace_id = ? AND (plan_id = ? OR idempotency_key = ?) LIMIT 1`)
+    .bind(workspaceId, planId, idempotencyKey)
+    .first<{ execution_id: string }>();
+}
+
+function duplicateExecutionError(planId: string, executionId?: string) {
+  return new WorkflowError(409, 'DUPLICATE_EXECUTION', 'This plan was already applied. No second return or exchange was created.', {
+    resourceId: planId,
+    requiredAction: 'Read the plan to inspect the existing synthetic result.',
+    details: executionId ? { existingResolutionId: executionId } : undefined,
+  });
+}
+
+export async function applyApprovedResolution(
+  principal: Principal,
+  input: { planId: string; expectedPlanVersion: number; idempotencyKey: string },
+  options?: { now?: Date },
+) {
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  const duplicate = await existingExecution(db, workspaceId, input.planId, input.idempotencyKey);
+  if (duplicate) throw duplicateExecutionError(input.planId, duplicate.execution_id);
+  const current = await ownedPlan(db, workspaceId, input.planId, principal, now);
+  if (current.row.status === 'applied') throw duplicateExecutionError(input.planId);
+  if (current.row.status === 'rejected') {
+    throw new WorkflowError(409, 'PLAN_REJECTED', 'The shopper rejected this plan, so it cannot be applied.', {
+      resourceId: input.planId,
+      requiredAction: 'Stage a new plan and ask the shopper to review it.',
+    });
+  }
+  if (current.row.status !== 'approved') {
+    throw new WorkflowError(409, 'APPROVAL_REQUIRED', 'The exact plan must be approved on the ordinary page before apply.', {
+      resourceId: input.planId,
+      currentVersion: planVersionLabel(current.row.plan_version),
+      requiredAction: 'Ask the shopper to review and approve this plan on the page.',
+    });
+  }
+  if (current.row.plan_version !== input.expectedPlanVersion || current.row.approved_plan_version !== input.expectedPlanVersion) {
+    throw new WorkflowError(409, 'STALE_PLAN', 'The approved plan version does not match the requested version.', {
+      resourceId: input.planId,
+      currentVersion: planVersionLabel(current.row.plan_version),
+      requiredAction: 'Read the approved plan and use its exact current version.',
+    });
+  }
+  const calculation = await validateCurrentPlan(db, workspaceId, current.row, current.actions, current.order, now);
+  if (calculation.blockedItems.length > 0) {
+    throw new WorkflowError(422, 'INVALID_INPUT', 'A plan with blocked items cannot be applied.', {
+      resourceId: input.planId,
+      requiredAction: 'Stage and approve a plan with no blocked items.',
+    });
+  }
+
+  const appliedAt = now.toISOString();
+  const orderVersionBefore = current.row.expected_order_version;
+  const orderVersionAfter = orderVersionBefore + 1;
+  const executionId = `RES-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const actionable = calculation.itemResolutions.filter((resolution) => resolution.resolvedOutcome === 'refund' || resolution.resolvedOutcome === 'exchange');
+  const firstSequence = await nextAuditSequence(db, workspaceId, actionable.length + 1);
+  const actionHashes = await Promise.all(actionable.map((resolution) => hashArguments({
+    planId: input.planId,
+    itemId: resolution.itemId,
+    outcome: resolution.resolvedOutcome,
+  })));
+  const actionAudits = actionable.map((resolution, index) => auditStatement(db, workspaceId, firstSequence + index, {
+    eventType: resolution.resolvedOutcome === 'refund' ? 'synthetic_refund_pending' : 'synthetic_exchange_reserved',
+    toolName: 'apply_approved_resolution',
+    resourceType: 'order_item',
+    resourceId: resolution.itemId,
+    resourceVersionBefore: resolution.itemVersion,
+    resourceVersionAfter: `item-v${Number(resolution.itemVersion.replace('item-v', '')) + 1}`,
+    actorId: principal.id,
+    argumentsHash: actionHashes[index],
+    details: {
+      outcome: resolution.resolvedOutcome,
+      refundAmount: resolution.refundAmount,
+      exchangeVariant: resolution.exchangeVariantLabel,
+      simulated: true,
+    },
+    createdAt: appliedAt,
+  }));
+  const applyAudit = auditStatement(db, workspaceId, firstSequence + actionable.length, {
+    eventType: 'resolution_applied',
+    toolName: 'apply_approved_resolution',
+    resourceType: 'resolution_plan',
+    resourceId: input.planId,
+    resourceVersionBefore: planVersionLabel(input.expectedPlanVersion),
+    resourceVersionAfter: planVersionLabel(input.expectedPlanVersion),
+    actorId: principal.id,
+    argumentsHash: await hashArguments(input),
+    details: { executionId, orderVersionBefore, orderVersionAfter, simulated: true },
+    createdAt: appliedAt,
+  });
+  const auditEventIds = [...actionAudits.map((audit) => audit.eventId), applyAudit.eventId];
+  const exchange = calculation.itemResolutions.find((resolution) => resolution.resolvedOutcome === 'exchange');
+  const result: AppliedResolution = {
+    resolutionId: executionId,
+    status: 'applied',
+    appliedAt,
+    orderVersionBefore: orderVersionLabel(orderVersionBefore),
+    orderVersionAfter: orderVersionLabel(orderVersionAfter),
+    refundPending: formatMoney(parseMoney(calculation.totalRefund)),
+    exchangeReserved: exchange?.exchangeVariantLabel ?? null,
+    dropOffMethod: calculation.returnMethod?.label ?? null,
+    qrCodeReference: calculation.returnMethod?.type === 'free_dropoff' ? 'AAM-QR-2048' : null,
+    auditEventIds,
+    simulatedOnly: true,
+  };
+  const itemChecks = current.order.items.map(() => `EXISTS (
+    SELECT 1 FROM order_items WHERE workspace_id = ? AND order_id = ? AND item_id = ? AND item_version = ?
+  )`).join(' AND ');
+  const itemBindings = current.order.items.flatMap((item) => [
+    workspaceId,
+    current.row.order_id,
+    item.itemId,
+    Number(item.itemVersion.replace('item-v', '')),
+  ]);
+  const contentGuard = immutablePlanGuard(workspaceId, current.row, current.actions);
+  const guardAt = options?.now ? appliedAt : new Date().toISOString();
+  const guard = mutationGuard(
+    db,
+    workspaceId,
+    appliedAt,
+    `EXISTS (
+        SELECT 1 FROM resolution_plans
+        WHERE workspace_id = ? AND plan_id = ? AND status = 'approved' AND plan_version = ?
+          AND approved_plan_version = ? AND expected_order_version = ? AND policy_version = ? AND expires_at > ?
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM resolution_executions WHERE workspace_id = ? AND (plan_id = ? OR idempotency_key = ?)
+      )
+      AND EXISTS (SELECT 1 FROM orders WHERE workspace_id = ? AND order_id = ? AND order_version = ?)
+      AND EXISTS (SELECT 1 FROM return_policies WHERE workspace_id = ? AND policy_version = ? AND rules_json = ?)
+      AND (SELECT COUNT(*) FROM return_policies WHERE workspace_id = ?) = 1
+      AND ${itemChecks}
+      AND ${contentGuard.sql}`,
+    [
+      workspaceId,
+      input.planId,
+      input.expectedPlanVersion,
+      input.expectedPlanVersion,
+      orderVersionBefore,
+      POLICY_VERSION,
+      guardAt,
+      workspaceId,
+      input.planId,
+      input.idempotencyKey,
+      workspaceId,
+      current.row.order_id,
+      orderVersionBefore,
+      workspaceId,
+      POLICY_VERSION,
+      POLICY_RULES_JSON,
+      workspaceId,
+      ...itemBindings,
+      ...contentGuard.bindings,
+    ],
+  );
+  const itemUpdates = actionable.map((resolution) => {
+    const returnStatus = resolution.resolvedOutcome === 'refund' ? 'refund_pending' : 'exchange_reserved';
+    return db
+      .prepare(`UPDATE order_items SET return_status = ?, exchange_variant_id = ?, item_version = item_version + 1,
+          updated_at = ?
+        WHERE workspace_id = ? AND order_id = ? AND item_id = ? AND item_version = ?`)
+      .bind(
+        returnStatus,
+        resolution.exchangeVariantId,
+        appliedAt,
+        workspaceId,
+        current.row.order_id,
+        resolution.itemId,
+        Number(resolution.itemVersion.replace('item-v', '')),
+      );
+  });
+  try {
+    await db.batch([
+      guard.acquire,
+      db
+        .prepare(`UPDATE orders SET order_version = order_version + 1, status = 'resolution_applied', updated_at = ?
+          WHERE workspace_id = ? AND order_id = ? AND order_version = ?`)
+        .bind(appliedAt, workspaceId, current.row.order_id, orderVersionBefore),
+      ...itemUpdates,
+      db
+        .prepare(`UPDATE resolution_actions SET status = 'applied', applied_at = ?
+          WHERE workspace_id = ? AND plan_id = ? AND status IN ('planned', 'blocked')`)
+        .bind(appliedAt, workspaceId, input.planId),
+      db
+        .prepare(`UPDATE resolution_plans SET status = 'applied', applied_at = ?, updated_at = ?
+          WHERE workspace_id = ? AND plan_id = ? AND status = 'approved' AND plan_version = ?`)
+        .bind(appliedAt, appliedAt, workspaceId, input.planId, input.expectedPlanVersion),
+      db
+        .prepare(`INSERT INTO resolution_executions
+          (workspace_id, execution_id, plan_id, idempotency_key, order_version_before, order_version_after,
+            status, result_json, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'applied', ?, ?)`)
+        .bind(
+          workspaceId,
+          executionId,
+          input.planId,
+          input.idempotencyKey,
+          orderVersionBefore,
+          orderVersionAfter,
+          JSON.stringify(result),
+          appliedAt,
+        ),
+      ...actionAudits.map((audit) => audit.statement),
+      applyAudit.statement,
+      guard.release,
+    ]);
+  } catch (error) {
+    const after = await existingExecution(db, workspaceId, input.planId, input.idempotencyKey);
+    if (after || (error instanceof Error && /resolution_executions.*UNIQUE|UNIQUE constraint failed/i.test(error.message))) {
+      throw duplicateExecutionError(input.planId, after?.execution_id);
+    }
+    if (isMutationGuardFailure(error)) {
+      const latest = await ownedPlan(db, workspaceId, input.planId, principal, now);
+      if (latest.row.status === 'applied') throw duplicateExecutionError(input.planId);
+      if (latest.row.status === 'rejected') {
+        throw new WorkflowError(409, 'PLAN_REJECTED', 'The shopper rejected this plan, so it cannot be applied.', {
+          resourceId: input.planId,
+          requiredAction: 'Stage a new plan and ask the shopper to review it.',
+        });
+      }
+      if (latest.row.plan_version !== input.expectedPlanVersion || latest.row.approved_plan_version !== input.expectedPlanVersion) {
+        throw new WorkflowError(409, 'STALE_PLAN', 'The approved plan version changed before apply completed.', {
+          resourceId: input.planId,
+          currentVersion: planVersionLabel(latest.row.plan_version),
+          requiredAction: 'Read the approved plan and use its exact current version.',
+        });
+      }
+      await validateCurrentPlan(db, workspaceId, latest.row, latest.actions, latest.order, options?.now ?? new Date());
+      throw new WorkflowError(409, 'STALE_ORDER', 'The plan, order, or idempotency state changed before apply completed.', {
+        resourceId: input.planId,
+        requiredAction: 'Read the current order and plan before trying again.',
+        retryable: true,
+      });
+    }
+    throw error;
+  }
+  return { result, workspace: await snapshotFromDb(db, workspaceId, principal, now) };
+}
+
+export async function makeOrderStale(
+  principal: Principal,
+  input: { idempotencyKey: string },
+  options?: { now?: Date },
+) {
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  const createdAt = now.toISOString();
+  const eventKey = `stale_order:${input.idempotencyKey}`;
+  const existing = await db
+    .prepare('SELECT event_key FROM demo_events WHERE workspace_id = ? AND event_key = ?')
+    .bind(workspaceId, eventKey)
+    .first<{ event_key: string }>();
+  if (existing) throw duplicateExecutionError(SYNTHETIC_ORDER_ID);
+  const { row } = await ownedOrder(db, workspaceId, SYNTHETIC_ORDER_ID, now);
+  const sequence = await nextAuditSequence(db, workspaceId);
+  const audit = auditStatement(db, workspaceId, sequence, {
+    eventType: 'synthetic_order_state_changed',
+    resourceType: 'order',
+    resourceId: SYNTHETIC_ORDER_ID,
+    resourceVersionBefore: orderVersionLabel(row.order_version),
+    resourceVersionAfter: orderVersionLabel(row.order_version + 1),
+    actorId: principal.id,
+    details: { scenario: 'stale_plan_test', simulated: true },
+    createdAt,
+  });
+  const guard = mutationGuard(
+    db,
+    workspaceId,
+    createdAt,
+    `NOT EXISTS (SELECT 1 FROM demo_events WHERE workspace_id = ? AND event_key = ?)
+      AND EXISTS (SELECT 1 FROM orders WHERE workspace_id = ? AND order_id = ? AND order_version = ?)`,
+    [workspaceId, eventKey, workspaceId, SYNTHETIC_ORDER_ID, row.order_version],
+  );
+  try {
+    await db.batch([
+      guard.acquire,
+      db
+        .prepare('UPDATE orders SET order_version = order_version + 1, updated_at = ? WHERE workspace_id = ? AND order_id = ? AND order_version = ?')
+        .bind(createdAt, workspaceId, SYNTHETIC_ORDER_ID, row.order_version),
+      db
+        .prepare(`INSERT INTO demo_events (workspace_id, event_key, event_type, created_at)
+          VALUES (?, ?, 'stale_plan_test', ?)`)
+        .bind(workspaceId, eventKey, createdAt),
+      audit.statement,
+      guard.release,
+    ]);
+  } catch (error) {
+    if (isMutationGuardFailure(error)) {
+      throw new WorkflowError(409, 'STALE_ORDER', 'The synthetic order changed before the test scenario completed.', {
+        resourceId: SYNTHETIC_ORDER_ID,
+        requiredAction: 'Refresh the page before running another stale-state test.',
+      });
+    }
+    throw error;
+  }
+  return { changed: true as const, workspace: await snapshotFromDb(db, workspaceId, principal, now) };
+}
+
+export async function resetDemoWorkspace(
+  principal: Principal,
+  input: { idempotencyKey: string },
+  options?: { now?: Date },
+) {
+  const now = options?.now ?? new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  const createdAt = now.toISOString();
+  const eventKey = `reset:${input.idempotencyKey}`;
+  const existing = await db
+    .prepare('SELECT event_key FROM demo_events WHERE workspace_id = ? AND event_key = ?')
+    .bind(workspaceId, eventKey)
+    .first<{ event_key: string }>();
+  if (existing) {
+    return {
+      reset: true as const,
+      repeated: true as const,
+      workspace: await snapshotFromDb(db, workspaceId, principal, now),
+    };
+  }
+  const sequence = await nextAuditSequence(db, workspaceId);
+  const audit = auditStatement(db, workspaceId, sequence, {
+    eventType: 'demo_reset',
+    resourceType: 'workspace',
+    resourceId: SYNTHETIC_ORDER_ID,
+    actorId: principal.id,
+    details: { orderVersion: orderVersionLabel(1), records: 3, simulated: true },
+    createdAt,
+  });
+  const guard = mutationGuard(
+    db,
+    workspaceId,
+    createdAt,
+    'NOT EXISTS (SELECT 1 FROM demo_events WHERE workspace_id = ? AND event_key = ?)',
+    [workspaceId, eventKey],
+  );
+  try {
+    await db.batch([
+      guard.acquire,
+      db.prepare('DELETE FROM resolution_actions WHERE workspace_id = ?').bind(workspaceId),
+      db.prepare('DELETE FROM resolution_executions WHERE workspace_id = ?').bind(workspaceId),
+      db.prepare('DELETE FROM resolution_plans WHERE workspace_id = ?').bind(workspaceId),
+      db.prepare('DELETE FROM order_items WHERE workspace_id = ?').bind(workspaceId),
+      db.prepare('DELETE FROM orders WHERE workspace_id = ?').bind(workspaceId),
+      db.prepare('DELETE FROM return_policies WHERE workspace_id = ?').bind(workspaceId),
+      ...seedStatements(db, workspaceId, now),
+      db
+        .prepare(`INSERT INTO demo_events (workspace_id, event_key, event_type, created_at)
+          VALUES (?, ?, 'demo_reset', ?)`)
+        .bind(workspaceId, eventKey, createdAt),
+      audit.statement,
+      guard.release,
+    ]);
+  } catch (error) {
+    if (isMutationGuardFailure(error)) {
+      const repeated = await db
+        .prepare('SELECT event_key FROM demo_events WHERE workspace_id = ? AND event_key = ?')
+        .bind(workspaceId, eventKey)
+        .first<{ event_key: string }>();
+      if (repeated) {
+        return {
+          reset: true as const,
+          repeated: true as const,
+          workspace: await snapshotFromDb(db, workspaceId, principal, now),
+        };
+      }
+    }
+    throw error;
+  }
+  return { reset: true as const, workspace: await snapshotFromDb(db, workspaceId, principal, now) };
+}
+
+export async function recordRejectedOperation(
+  principal: Principal,
+  input: { operation: string; code: string; resourceId?: string | null; toolName?: string | null },
+) {
+  const now = new Date();
+  const { db, workspaceId } = await readyRepository(principal, now);
+  const sequence = await nextAuditSequence(db, workspaceId);
+  const audit = auditStatement(db, workspaceId, sequence, {
+    eventType: 'workflow_rejected',
+    toolName: input.toolName ?? null,
+    resourceType: input.resourceId ? 'workflow_resource' : 'workspace',
+    resourceId: input.resourceId ?? null,
+    actorId: principal.id,
+    outcome: 'rejected',
+    details: { operation: input.operation, code: input.code },
+    createdAt: now.toISOString(),
+  });
+  await audit.statement.run();
 }

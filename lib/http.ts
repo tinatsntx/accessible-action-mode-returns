@@ -13,13 +13,13 @@ export function apiResponseHeaders(requestId: string) {
     'Cache-Control': 'no-store, max-age=0',
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
-    'X-Intake-Rescue-Request-Id': requestId,
+    'X-Accessible-Action-Request-Id': requestId,
   };
 }
 
-export function logApiResult(telemetry: ApiTelemetry, status: number, code = 'ok') {
+export function logApiResult(telemetry: ApiTelemetry, status: number, code = 'OK') {
   console.info(JSON.stringify({
-    event: 'intake_rescue_api_result',
+    event: 'accessible_action_mode_api_result',
     requestId: telemetry.requestId,
     route: telemetry.route,
     operation: telemetry.operation,

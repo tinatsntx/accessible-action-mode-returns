@@ -1,39 +1,107 @@
 import { describe, expect, it } from 'vitest';
-import { jsonBody, requirePageControl } from '../lib/validation';
+import {
+  asObject,
+  idempotencyKey,
+  itemIds,
+  jsonBody,
+  orderVersion,
+  planVersion,
+  requirePageControl,
+  resolutionIntents,
+  returnMethodPreference,
+} from '../lib/validation';
 
 describe('API request boundaries', () => {
-  it('requires JSON content type', async () => {
-    const request = new Request('https://intake-rescue.example/api/recovery', {
+  it('accepts JSON content-type parameters and requires an object body', async () => {
+    const valid = new Request('https://returns.example/api/resolution', {
       method: 'POST',
-      body: '{}',
-      headers: { 'content-type': 'text/plain' },
+      body: '{"operation":"stage"}',
+      headers: { 'content-type': 'application/json; charset=utf-8' },
     });
-    await expect(jsonBody(request)).rejects.toMatchObject({ code: 'unsupported_media_type', status: 415 });
-  });
+    await expect(jsonBody(valid)).resolves.toEqual({ operation: 'stage' });
 
-  it('rejects request bodies larger than 16 KiB', async () => {
-    const request = new Request('https://intake-rescue.example/api/recovery', {
+    const array = new Request('https://returns.example/api/resolution', {
       method: 'POST',
-      body: JSON.stringify({ value: 'x'.repeat(16_384) }),
+      body: '[]',
       headers: { 'content-type': 'application/json' },
     });
-    await expect(jsonBody(request)).rejects.toMatchObject({ code: 'request_too_large', status: 413 });
+    await expect(jsonBody(array)).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
   });
 
-  it('requires both the page-control marker and exact same origin', () => {
-    const missingOrigin = new Request('https://intake-rescue.example/api/demo', {
+  it.each([
+    ['text/plain', '{}', 415],
+    ['application/json', '{', 400],
+    ['application/json', JSON.stringify({ value: 'x'.repeat(16_384) }), 413],
+  ])('rejects invalid JSON transport (%s)', async (contentType, body, status) => {
+    const request = new Request('https://returns.example/api/resolution', {
       method: 'POST',
-      headers: { 'x-intake-rescue-ui-action': 'page-control' },
+      body,
+      headers: { 'content-type': contentType },
     });
-    expect(() => requirePageControl(missingOrigin)).toThrowError(
-      expect.objectContaining({ code: 'page_control_required', status: 403 }),
-    );
+    await expect(jsonBody(request)).rejects.toMatchObject({ code: 'INVALID_INPUT', status });
+  });
 
-    const sameOrigin = new Request('https://intake-rescue.example/api/demo', {
+  it('rejects an oversized declared content length before reading', async () => {
+    const request = new Request('https://returns.example/api/resolution', {
+      method: 'POST',
+      body: '{}',
+      headers: { 'content-type': 'application/json', 'content-length': '16385' },
+    });
+    await expect(jsonBody(request)).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 413 });
+  });
+
+  it('parses frozen version, money, item, method, and idempotency contracts', () => {
+    expect(orderVersion('order-v12')).toBe(12);
+    expect(planVersion('plan-v4')).toBe(4);
+    expect(idempotencyKey('apply:PLAN_123')).toBe('apply:PLAN_123');
+    expect(itemIds(['ITEM-A', 'ITEM-B'])).toEqual(['ITEM-A', 'ITEM-B']);
+    expect(returnMethodPreference(undefined)).toBe('any_free_method');
+    expect(resolutionIntents([
+      {
+        itemId: 'ITEM-SHOES',
+        preferredOutcome: 'exchange',
+        exchangeVariantId: 'SHOES-SIZE-9',
+        fallbackOutcome: 'refund',
+        maximumAdditionalCost: '0.00',
+      },
+    ])).toHaveLength(1);
+  });
+
+  it.each([
+    () => orderVersion('1'),
+    () => planVersion('plan-v0'),
+    () => idempotencyKey('short'),
+    () => idempotencyKey('invalid key spaces'),
+    () => itemIds(['ITEM-A', 'ITEM-A']),
+    () => resolutionIntents([{ itemId: 'ITEM-A', preferredOutcome: 'refund', maximumAdditionalCost: '0.00' }]),
+    () => resolutionIntents([{ itemId: 'ITEM-A', preferredOutcome: 'exchange' }]),
+    () => resolutionIntents([{ itemId: 'ITEM-A', preferredOutcome: 'keep', surprise: true }]),
+    () => returnMethodPreference('teleport'),
+    () => asObject([]),
+  ])('rejects malformed structured values', (parse) => {
+    expect(parse).toThrowError(expect.objectContaining({ code: 'INVALID_INPUT', status: 400 }));
+  });
+
+  it('requires both the ordinary-page marker and exact same origin', () => {
+    const missingOrigin = new Request('https://returns.example/api/demo', {
+      method: 'POST',
+      headers: { 'x-accessible-action-ui-action': 'page-control' },
+    });
+    const wrongOrigin = new Request('https://returns.example/api/demo', {
       method: 'POST',
       headers: {
-        origin: 'https://intake-rescue.example',
-        'x-intake-rescue-ui-action': 'page-control',
+        origin: 'https://attacker.example',
+        'x-accessible-action-ui-action': 'page-control',
+      },
+    });
+    expect(() => requirePageControl(missingOrigin)).toThrowError(expect.objectContaining({ code: 'UNAUTHORIZED', status: 403 }));
+    expect(() => requirePageControl(wrongOrigin)).toThrowError(expect.objectContaining({ code: 'UNAUTHORIZED', status: 403 }));
+
+    const sameOrigin = new Request('https://returns.example/api/demo', {
+      method: 'POST',
+      headers: {
+        origin: 'https://returns.example',
+        'x-accessible-action-ui-action': 'page-control',
       },
     });
     expect(() => requirePageControl(sameOrigin)).not.toThrow();

@@ -13,10 +13,10 @@
     "display_name": "Tina"
   },
   "project": {
-    "name": "Intake Rescue",
-    "summary": "A human-controlled recovery queue for stalled behavioral-health intake requests.",
-    "ai_usage": "ChatGPT invokes explicit WebMCP tools; deterministic policy governs all proposed and simulated actions.",
-    "codex_usage": "Codex maintains the durable specification, implementation, tests, and private deployment from the repository."
+    "name": "Accessible Action Mode — Returns & Exchanges",
+    "summary": "A shopper-controlled WebMCP workflow for conditional multi-item returns and exchanges.",
+    "ai_usage": "ChatGPT invokes five explicit WebMCP tools; merchant-authoritative policy stages one exact plan while approval remains on the ordinary page.",
+    "codex_usage": "Codex maintains the specification, synthetic implementation, tests, accessibility proof, and private deployment from the repository."
   },
   "current_stage": "resources",
   "completed_stages": [
@@ -34,8 +34,8 @@
       "checklist",
       "build"
     ],
-    "plan_file": "docs/hackathon-build/spec.md",
-    "checklist_file": "docs/hackathon-build/checklist.md"
+    "plan_file": "docs/IMPLEMENTATION_PLAN.md",
+    "checklist_file": "docs/SUBMISSION_CHECKLIST.md"
   },
   "submission": {
     "draft_file": "devpost-submission.md",

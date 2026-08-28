@@ -86,16 +86,26 @@ workspace_id
 order_id
 plan_version
 expected_order_version
+policy_version
+item_versions_json
+intents_json
 status
 summary
 total_refund_minor
 total_additional_cost_minor
 return_method
+fees_json
+blocked_items_json
+exact_diff_json
 expires_at
+created_by
 approved_by
+approved_plan_version
 approved_at
 rejected_by
 rejected_at
+rejection_reason
+applied_at
 created_at
 updated_at
 ```
@@ -106,15 +116,21 @@ updated_at
 action_id
 plan_id
 item_id
+item_version
 preferred_outcome
 resolved_outcome
 exchange_variant_id
+exchange_variant_label
 fallback_outcome
 refund_minor
 additional_cost_minor
 fee_minor
 policy_rule_ids
+rationale
 blocked_reason
+status
+created_at
+applied_at
 ```
 
 ### `resolution_executions`
@@ -131,7 +147,7 @@ result_json
 created_at
 ```
 
-### `audit_events`
+### `resolution_audit_events`
 
 ```text
 event_id
@@ -148,6 +164,8 @@ arguments_hash
 outcome
 created_at
 ```
+
+The historical migrations already own a legacy `audit_events` table. The returns domain therefore uses the distinct `resolution_audit_events` name. Migration `0004` adds the returns schema without deleting or rewriting historical tables.
 
 ## Money
 
@@ -188,22 +206,26 @@ Requirements:
 - Staging captures order version and item versions.
 - Approval captures plan version and authenticated user.
 - Apply rechecks all versions and policy.
+- Reads fail closed unless the persisted synthetic policy is the one expected authoritative version and rule snapshot.
+- Approval and apply compare the immutable plan row and every action row again inside the D1 mutation guard.
 - Any material change invalidates prior approval.
 - Apply uses a unique idempotency key.
 - Apply is atomic.
-- Duplicate execution returns the original committed result or a structured duplicate result, never a second mutation.
+- Duplicate execution returns `DUPLICATE_EXECUTION`, never a second mutation.
+- Staging has no client idempotency key because the frozen tool contract does not declare one; each stage call creates a new reviewable proposal.
+- Reset is an ordinary-page-only demo control and returns the reset state idempotently for the same key.
 
 ## WebMCP registration
 
 - Register tools only when the authenticated workspace is ready.
-- Unregister on component unmount or page transition.
+- Register with an `AbortController` and abort it on component unmount or page transition so the browser removes the tools.
 - Use clear titles and descriptions.
 - Keep schemas strict with `additionalProperties: false`.
 - Update ordinary page state from the same server response.
 - Log every invocation.
 - Support abort signals.
 - Do not use `exposedTo` unless there is a verified cross-origin requirement.
-- Keep the `"tools"` permissions policy same-origin by default.
+- Send `Permissions-Policy: tools=(self)` and keep tool access same-origin.
 
 ## Normal-page fallback
 
@@ -249,6 +271,8 @@ retryable
 
 No internal stack traces, secrets, or raw customer data.
 
+External versions are strings such as `order-v1` and `plan-v1`; D1 stores positive integers. Apply idempotency keys are 8–128 safe characters. Public error codes use uppercase snake case consistently.
+
 ## Testing
 
 ### Unit
@@ -278,6 +302,7 @@ No internal stack traces, secrets, or raw customer data.
 - Stale plan
 - Atomic rollback
 - Audit sequence
+- Historical-to-current migration compatibility
 
 ### Browser
 
@@ -289,3 +314,4 @@ No internal stack traces, secrets, or raw customer data.
 - Accessible review
 - Ordinary fallback
 - Unsupported WebMCP state
+- Keyboard, 200% equivalent reflow, reduced motion, and axe accessibility checks

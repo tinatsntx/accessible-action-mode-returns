@@ -2,35 +2,23 @@
 
 **Say what you need. Review one clear plan. Approve when ready.**
 
-Accessible Action Mode turns a complicated authenticated return flow into a small set of explicit WebMCP actions. A shopper can describe the outcome they want in plain language; the merchant website remains authoritative about eligibility, deadlines, inventory, fees, refund methods, and order state; the shopper reviews one accessible plan before anything is submitted.
+Accessible Action Mode is a synthetic, authenticated returns-and-exchanges demo for the OpenAI WebMCP Challenge. The agent can understand a conditional multi-item request, but the merchant page remains authoritative about policy, inventory, fees, versions, approval, and execution.
 
-## Core product statement
+## Working proof
 
-> Return or exchange items without fighting through a complicated form.
+The deterministic order `AAM-2048` contains a blue field jacket, running shoes, and a coffee maker. The hero request resolves to:
 
-## Product principle
+- refund the jacket for `$74.00`;
+- exchange the shoes for size 9 at `$0.00`, otherwise refund them;
+- keep the coffee maker;
+- use a free QR drop-off;
+- stage only until the signed-in shopper approves the exact plan on the ordinary page.
 
-> **The agent understands. The merchant site decides what is allowed. The shopper approves.**
+The normal interface remains usable when WebMCP is unavailable.
 
-## Hackathon proof
+## WebMCP tools
 
-The OpenAI WebMCP Challenge build demonstrates one complete authenticated workflow:
-
-1. Read one fictional order with three delivered items.
-2. Retrieve authoritative item-level return and exchange options.
-3. Stage a conditional multi-item resolution plan.
-4. Show the exact refund, exchange, fees, deadline, and drop-off method on the ordinary page.
-5. Require shopper approval on the page.
-6. Revalidate the order and apply the approved unchanged plan exactly once.
-7. Reject duplicate or stale execution visibly.
-
-The ordinary interface remains fully usable without an agent.
-
-## Demo request
-
-> Return the blue jacket. Exchange the running shoes for size 9 only if there is no additional cost; otherwise refund them. Keep the coffee maker. Use a free drop-off option. Do not submit anything until I approve it.
-
-## Planned WebMCP tools
+The page registers exactly five tools after its authenticated workspace loads:
 
 1. `get_order`
 2. `get_return_exchange_options`
@@ -38,43 +26,52 @@ The ordinary interface remains fully usable without an agent.
 4. `get_resolution_plan`
 5. `apply_approved_resolution`
 
-There is deliberately **no approval WebMCP tool**. Approval and rejection occur only on the authenticated ordinary webpage.
+There is deliberately no approval, rejection, reset, or stale-state tool. Approval and rejection are ordinary-page controls. Apply revalidates the approved plan and rejects duplicate, expired, stale-order, stale-plan, policy-change, and rejected-plan executions without a second business effect.
 
-## Start here
+## Local development
 
-- [Mission](docs/MISSION.md)
-- [Vision](docs/VISION.md)
-- [Project contract](docs/PROJECT_CONTRACT.md)
+Requirements: Node.js 22.13 or newer and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. Local development uses a synthetic identity stored for the browser session; non-local and production requests require the platform identity headers supplied by the hosting environment.
+
+## Verification
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run test:e2e
+npm run build
+```
+
+Vitest covers authentication, request validation, deterministic policy, the five tool contracts, the complete historical-to-current D1 migration chain, workspace isolation, approval, stale and expiry guards, atomic exactly-once apply, reset, audit ordering, and indexes. Playwright invokes the actual registered execute closures and also checks the ordinary keyboard/reflow/reduced-motion/axe path.
+
+Current proof and environment details are recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+## Architecture and boundaries
+
+- Vinext/React, TypeScript, D1/Drizzle, Vitest, Playwright, and `document.modelContext.registerTool(...)`.
+- One server-derived synthetic workspace per authenticated principal; resource IDs never select another principal's workspace.
+- Integer-minor-unit money, captured order/item/policy/plan versions, expiring plans, ordinary-page approval attribution, atomic D1 apply, idempotency ledger, and ordered audit events.
+- Synthetic storefront only. No real shopper, payment, address, Shopify, refund, exchange-fulfillment, label-purchase, or merchant mutation.
+- WebMCP augments normal web accessibility; it does not replace it.
+- The original Intake Rescue repository and local checkout remain untouched. Historical migrations are retained only for safe upgrade compatibility.
+
+## Project documents
+
 - [Product requirements](docs/PRD.md)
 - [Tool contracts](docs/TOOL_CONTRACTS.md)
 - [Technical specification](docs/TECHNICAL_SPEC.md)
-- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Accessibility and safety](docs/ACCESSIBILITY_AND_SAFETY.md)
 - [Evaluation plan](docs/EVALUATION_PLAN.md)
-- [Shopify path](docs/SHOPIFY_PATH.md)
-- [Demo plan](docs/DEMO_SCRIPT.md)
-- [Provenance](docs/PROVENANCE.md)
 - [Decision log](docs/DECISION_LOG.md)
 - [Owner gates](docs/OWNER_GATES.md)
+- [Shopify path](docs/SHOPIFY_PATH.md)
 - [Submission checklist](docs/SUBMISSION_CHECKLIST.md)
-- [Codex kickoff prompt](CODEX_KICKOFF_PROMPT.md)
 
-## Hard boundaries
-
-- No real shopper data in the public hackathon build.
-- No real refunds, exchange fulfillment, payment capture, shipping-label purchase, or merchant mutation without explicit owner authorization.
-- No agent approval tool.
-- No claim that WebMCP replaces normal web accessibility.
-- No claim of proven disability impact until tested with real users.
-- No hidden or ambiguous mutation tools.
-- No new product surfaces unless they improve the single return-and-exchange journey.
-- Do not modify or delete the existing Intake Rescue repository or local folder.
-
-## Current source basis
-
-This direction comes from the million-user WebMCP research and the decision to combine:
-
-- **Accessible Action Mode** as the long-term interaction model.
-- **Returns and exchanges** as the first concrete, commercially deployable workflow.
-
-Official technical references are listed in the project documents.
+Repository visibility, site visibility, license selection, real Shopify credentials/effects, demo-video publication, and Devpost submission remain separate owner-gated actions.
