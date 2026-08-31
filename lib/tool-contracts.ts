@@ -7,7 +7,7 @@ export const WEBMCP_TOOL_CONTRACTS = [
   {
     name: 'get_order',
     title: 'Get current order',
-    description: "Read the shopper's current authenticated synthetic order, including delivered items, prices, versions, existing return state, and masked refund destination. Use this first. This tool is read-only and does not change the order.",
+    description: "Read the current authenticated workspace's order, including delivered items, prices, versions, existing return state, masked refund destination, and the source indicator. Use this first. This tool is read-only and does not change the order or provider state.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -21,7 +21,7 @@ export const WEBMCP_TOOL_CONTRACTS = [
   {
     name: 'get_return_exchange_options',
     title: 'Get return and exchange options',
-    description: 'Read merchant-authoritative eligibility, refund, exchange inventory, deadline, fee, and drop-off options for selected delivered items. Use after get_order and before staging. This tool is read-only and does not create or submit a return.',
+    description: 'Read the current merchant-source result for selected delivered items in the authenticated workspace, including eligibility, refund, exchange inventory, and any available deadline, fee, and drop-off options. Use after get_order and before staging. This tool is read-only and does not create or submit a return or change provider state.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -37,7 +37,7 @@ export const WEBMCP_TOOL_CONTRACTS = [
   {
     name: 'stage_resolution_plan',
     title: 'Stage a return and exchange plan',
-    description: 'Create one reviewable draft from item-level intents and fallback rules in the active authenticated workspace. Staging records a proposal only: it does not approve, submit, refund, reserve real inventory, buy a label, or contact a merchant. The shopper must approve the exact unchanged plan on the ordinary page.',
+    description: 'Create one reviewable draft from item-level intents and fallback rules in the current authenticated workspace. Staging records a proposal only and has no business or external side effects: it does not approve, submit, refund, reserve inventory, buy a label, or contact a merchant. The user must approve the exact unchanged plan on the ordinary page.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -74,7 +74,7 @@ export const WEBMCP_TOOL_CONTRACTS = [
   {
     name: 'get_resolution_plan',
     title: 'Get staged resolution plan',
-    description: 'Read the same staged return-and-exchange plan shown on the ordinary page, including item outcomes, costs, approval status, expiry, versions, and stale conditions. This tool is read-only and cannot approve or apply the plan.',
+    description: 'Read the same staged return-and-exchange plan shown on the ordinary page for the current authenticated workspace, including item outcomes, costs, approval status, expiry, versions, source indicator, and stale conditions. This tool is read-only and cannot approve or apply the plan.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -88,7 +88,7 @@ export const WEBMCP_TOOL_CONTRACTS = [
   {
     name: 'apply_approved_resolution',
     title: 'Apply approved resolution once',
-    description: 'Apply an already page-approved, unexpired, unchanged plan exactly once in the active synthetic workspace. The server rechecks authorization, approval, policy, order and item versions, plan version, expiry, and idempotency. This records simulated effects only and never issues a real refund, reserves real inventory, creates a real label, or changes a production merchant order.',
+    description: 'Apply an already page-approved, unexpired, unchanged plan exactly once in the current authenticated workspace. The server rechecks authorization, approval, policy, order and item versions, plan version, expiry, and idempotency. Execution is simulated-only, including in Shopify development mode: it never mutates the provider, issues a real refund, reserves real inventory, creates a real label, or contacts a merchant.',
     inputSchema: {
       type: 'object',
       properties: {

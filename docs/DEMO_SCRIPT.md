@@ -2,7 +2,9 @@
 
 Target: 2:30–2:50. Never exceed 3:00.
 
-Scope: this script demonstrates an authenticated synthetic order and simulated merchant effects. It must not be narrated as a Shopify integration or a real refund, exchange fulfillment, return label, or merchant mutation. Shopify live proof is currently blocked by the development-store safety gate.
+Scope: this script demonstrates the authenticated returns-and-exchanges experience with a verified read-only Shopify development-store source and simulated local effects. The 2026-08-30 Shopify proof uses the fictional test order `AAM-2048` in `AAM Returns Test` (a Basic development store with `shop.plan.partnerDevelopment = true`). It must not be narrated as a real refund, exchange fulfillment, return label, or merchant mutation. Shopify Levels 3–4 remain intentionally unattempted.
+
+Keep this boundary visible throughout: `Shopify reads · local simulated apply · no production · no real customer · no returnProcess`.
 
 ## 0:00–0:15 — Show the problem and the product working
 
@@ -27,16 +29,19 @@ get_return_exchange_options
 
 Narration:
 
-> “The agent does not scrape buttons or invent store policy. The active page exposes structured WebMCP tools using the shopper's current authenticated order.”
+> “The agent does not scrape buttons or invent store policy. The active page exposes structured WebMCP tools using the shopper's current authenticated order. For this proof, order and eligibility reads come from the fictional AAM Returns Test development store.”
 
 Point out:
 
 - Three items
+- Fictional test order `AAM-2048`
 - Current order version
 - Size 9 availability
 - $0 exchange difference
 - Free drop-off
 - Masked refund destination
+
+The verified read-only Shopify calls are `returnableFulfillments` and `returnCalculate`. No return, refund, label, or fulfillment record is created.
 
 ## 0:40–1:15 — Stage one conditional plan
 
@@ -60,7 +65,7 @@ NOT SUBMITTED
 
 Narration:
 
-> “The agent translates the shopper's conditions into a proposal. Deterministic store rules calculate the outcomes and money. Staging changes no merchant order.”
+> “The agent translates the shopper's conditions into a proposal. Deterministic store rules calculate the outcomes and money. Staging changes only the local review state; it does not change the Shopify order or any merchant system.”
 
 ## 1:15–1:40 — Accessible human review
 
@@ -96,7 +101,7 @@ Simulated free QR drop-off ready
 
 Narration:
 
-> “Before applying, the site rechecks approval, policy, order version, plan version, expiry, and idempotency.”
+> “Before applying, the site rechecks approval, policy, order version, plan version, expiry, and idempotency. The resulting effect is simulated in the isolated local workspace; the Shopify source remains read-only.”
 
 Repeat apply.
 
@@ -123,7 +128,7 @@ REJECT duplicate apply
 
 Narration:
 
-> “Without WebMCP, an agent must infer the meaning of each interface. Here, the store exposes explicit actions, the page and agent share state, and the shopper stays in control.”
+> “Without WebMCP, an agent must infer the meaning of each interface. Here, the page exposes exactly five explicit actions, the page and agent share state, and the shopper stays in control. Shopify supplies authoritative reads; the demo deliberately stops before any live return-processing path.”
 
 ## 2:35–2:50 — Close
 

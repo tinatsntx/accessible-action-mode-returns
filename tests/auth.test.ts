@@ -70,4 +70,17 @@ describe('authenticated shopper boundary', () => {
     });
     expect(() => getPrincipal(request)).toThrowError(expect.objectContaining({ code: 'UNAUTHORIZED', status: 401 }));
   });
+
+  it.each(['synthetic:alice', 'shopify_development:alice'])('rejects internal workspace prefix identity %s', (identity) => {
+    const platform = new Request('https://returns.example/api/workspace', {
+      headers: { 'oai-authenticated-user-id': identity },
+    });
+    expect(() => getPrincipal(platform)).toThrowError(expect.objectContaining({ code: 'UNAUTHORIZED', status: 401 }));
+
+    vi.stubEnv('NODE_ENV', 'development');
+    const local = new Request('http://localhost:3000/api/workspace', {
+      headers: { 'x-accessible-action-local-user-id': identity },
+    });
+    expect(() => getPrincipal(local)).toThrowError(expect.objectContaining({ code: 'UNAUTHORIZED', status: 401 }));
+  });
 });

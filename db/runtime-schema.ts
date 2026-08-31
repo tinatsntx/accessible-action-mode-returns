@@ -185,4 +185,23 @@ export const runtimeSchemaStatements = [
     created_at TEXT NOT NULL,
     PRIMARY KEY (workspace_id, event_key)
   )`,
+  `CREATE TABLE IF NOT EXISTS commerce_source_snapshots (
+    workspace_id TEXT PRIMARY KEY NOT NULL,
+    source_mode TEXT NOT NULL,
+    source_label TEXT NOT NULL,
+    provider_order_id TEXT NOT NULL,
+    provider_order_name TEXT NOT NULL,
+    provider_revision TEXT NOT NULL,
+    policy_version TEXT NOT NULL,
+    order_json TEXT NOT NULL,
+    options_json TEXT NOT NULL,
+    fixture_verified INTEGER NOT NULL,
+    deadline_known INTEGER NOT NULL,
+    synced_at TEXT NOT NULL,
+    CHECK (source_mode IN ('synthetic', 'shopify_development')),
+    CHECK (fixture_verified IN (0, 1)),
+    CHECK (deadline_known IN (0, 1))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_commerce_source_snapshots_provider
+    ON commerce_source_snapshots (source_mode, provider_order_id, provider_revision)`,
 ] as const;

@@ -20,6 +20,7 @@ const migrationFiles = [
   '0002_faithful_maggott.sql',
   '0003_steep_swarm.sql',
   '0004_accessible_action_mode_returns.sql',
+  '0005_brave_sprite.sql',
 ] as const;
 
 function migrationStatements(file: (typeof migrationFiles)[number]) {
@@ -99,6 +100,7 @@ describe('D1 migration chain', () => {
       'resolution_executions',
       'resolution_audit_events',
       'demo_events',
+      'commerce_source_snapshots',
     ]));
     const legacySentinel = await testState.db!
       .prepare(`SELECT event_type FROM audit_events WHERE id = 'legacy-sentinel'`)

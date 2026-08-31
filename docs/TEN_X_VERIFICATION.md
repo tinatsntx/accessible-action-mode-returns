@@ -1,6 +1,72 @@
 # Shopify 10x verification record
 
-Recorded on 2026-08-28 (CDT).
+## Current continuation record — 2026-08-30 (CDT)
+
+This is the authoritative status for the Shopify conversion on the `shopify-live-proof` branch. The 2026-08-28 Trial-store safety stop is retained below as historical evidence; it is superseded for this continuation by the re-authorized Dev store and the checks recorded here.
+
+### Current outcome
+
+Shopify Gate A passed against the `AAM Returns Test` Dev store. The connected store is a Shopify Partner Development store (`partnerDevelopment: true`), on Basic, using USD. The product and order fixture is synthetic and test-only. The highest provider proof achieved is **Level 2 — read-only Shopify order/returnability/calculation proof**. Apply remains a local, simulated D1 workflow; no Shopify mutation was attempted.
+
+Site deployment and production smoke are still pending. This record must not be read as evidence of a public release, real refund, real exchange, label purchase, fulfillment operation, or production Shopify write.
+
+### Store Gate A and fixture
+
+| Item | Verified value |
+| --- | --- |
+| Store | `AAM Returns Test` |
+| Domain | `aam-returns-test.myshopify.com` |
+| Store type | Dev / Partner Development |
+| `shop.plan.partnerDevelopment` | `true` |
+| Plan | Basic |
+| Currency | USD |
+| Order | `AAM-2048`, test order, paid, fulfilled |
+| Fixture contents | Midnight Field Jacket ($74), Stone Running Shoes ($96), Matte Countertop Coffee Maker ($119) |
+| Data policy | Synthetic products, order, customer, transaction, tracking, and inventory only |
+
+The target order contains exactly the three fictional fixture items. No real customer or payment data is in scope.
+
+### Live Level 1–2 read proof
+
+- The server-only Shopify development adapter authenticated through the configured app path and enforced the fixed Dev-store/order/fixture allowlist.
+- Live Shopify `returnableFulfillments` returned all three fixture items, including the size-9 replacement variant as available at $96.
+- Read-only `returnCalculate` for jacket refund + shoe refund + size-9 exchange returned jacket `-$74`, shoes `-$96`, exchange `+$96`, for a **$74 refund and $0 additional charge**.
+- No Shopify return, refund, exchange, fulfillment, inventory, payment, shipping, or other mutation record was created.
+- The adapter has no provider write capability and does not expose credentials to the browser, D1, logs, or tool output.
+
+### Current product and tool contract
+
+- Exactly five tools are exposed: `get_order`, `get_return_exchange_options`, `stage_resolution_plan`, `get_resolution_plan`, and `apply_approved_resolution`.
+- There is no approval or rejection tool. Approval remains an ordinary page action, and the apply tool requires that page approval.
+- Shopify-backed reads are marked as Shopify-authoritative. Apply is explicitly labeled simulated-only and updates local D1 state only; it does not call Shopify `returnCreate`, `returnProcess`, refund, exchange, fulfillment, inventory, or payment APIs.
+- The `AAM-2048` conditional demo ground truth is jacket refund $74, size-9 shoe exchange $0, coffee maker keep, free QR drop-off, total refund $74, and additional charge $0.
+
+### Current verification evidence
+
+| Check | Result |
+| --- | --- |
+| Shopify adapter focused tests | Passed: 11 of 11 |
+| Existing unit/integration tests | Passed: 68, including authentication, policy, validation, contracts, migrations, and synthetic D1 workflow |
+| Shopify repository tests | Passed: 8; focused local HTTP repository workflow completed |
+| Combined unit/integration count | Passed: 87 of 87 across 8 files |
+| Playwright E2E | Passed: 2 of 2 |
+| `npm run typecheck` | Passed |
+| `npm run lint` | Passed |
+| `npm run build` | Passed |
+| `npm audit --omit=dev --audit-level=moderate` | Passed: 0 runtime vulnerabilities |
+| `npm audit --audit-level=high` | Passed at the high threshold; known moderate development-only findings remain below `drizzle-kit` |
+| `git diff --check` | Passed |
+
+### Pending gates
+
+- Private Site environment configuration, version save, private deployment, and deployed production smoke.
+- Browser smoke against the deployed private Site, including confirmation that Shopify reads remain authoritative and apply remains simulated-only.
+- Levels 3–4 (Shopify mutation or external fulfillment/refund proof) are intentionally not attempted.
+- Public repository/license/access, public Site exposure, video, and Devpost submission remain owner-gated and unclaimed.
+
+## Historical 2026-08-28 safety-stop record
+
+The sections below preserve the original Trial-store safety-stop evidence. Their old counts, store state, and “not attempted” conclusions describe that earlier run and do not replace the current continuation record above.
 
 ## Outcome
 

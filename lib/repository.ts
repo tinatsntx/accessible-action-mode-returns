@@ -3,6 +3,8 @@ import { runtimeSchemaStatements } from '@/db/runtime-schema';
 import type {
   AppliedResolution,
   AuditEvent,
+  CommerceSourceIndicator,
+  CommerceSourceMode,
   DropOffOption,
   FallbackOutcome,
   Fee,
@@ -13,10 +15,14 @@ import type {
   Principal,
   ResolutionIntent,
   ResolutionPlan,
+  ReturnExchangeOptions,
   ReturnMethodPreference,
   WorkspaceSnapshot,
 } from './contracts';
 import { WorkflowError } from './errors';
+import { CommerceSourceError, type CommerceOrderRead, type CommerceOptionsRead, type CommerceSource } from './commerce/source';
+import { createCommerceSource } from './commerce/factory';
+import { SHOPIFY_SOURCE } from './commerce/shopify-development';
 import {
   calculateResolutionPlan,
   formatMoney,
@@ -27,6 +33,7 @@ import {
   PLAN_TTL_MS,
   POLICY_VERSION,
   SYNTHETIC_ORDER_ID,
+  SYNTHETIC_SOURCE,
   type PlanCalculation,
 } from './policy';
 
@@ -35,6 +42,34 @@ type WorkspaceRow = {
   authenticated_user_id: string;
   display_name: string;
   data_mode: string;
+};
+
+type SourceSnapshotRow = {
+  workspace_id: string;
+  source_mode: CommerceSourceMode;
+  source_label: string;
+  provider_order_id: string;
+  provider_order_name: string;
+  provider_revision: string;
+  policy_version: string;
+  order_json: string;
+  options_json: string;
+  fixture_verified: number;
+  deadline_known: number;
+  synced_at: string;
+};
+
+type RepositorySourceState = {
+  source: CommerceSourceIndicator;
+  order: Order;
+  options: ReturnExchangeOptions;
+  policyVersion: string;
+  policyRulesJson: string;
+  providerOrderId: string;
+  providerOrderName: string;
+  providerRevision: string;
+  fixtureVerified: boolean;
+  deadlineKnown: boolean;
 };
 
 type OrderRow = {
@@ -150,6 +185,34 @@ const POLICY_RULES_JSON = JSON.stringify({
 });
 const schemaReady = new WeakMap<object, Promise<void>>();
 
+function sourceErrorWorkflow(error: CommerceSourceError, resourceId?: string) {
+  const status = error.code === 'ORDER_NOT_FOUND' ? 404
+    : error.code === 'INVALID_INPUT' ? 400
+      : error.code.startsWith('SHOPIFY_CONFIGURATION')
+        || error.code === 'SHOPIFY_CONFIGURATION_MISSING'
+        || error.code === 'SHOPIFY_STORE_NOT_ALLOWED'
+        || error.code === 'COMMERCE_SOURCE_INVALID'
+        || error.code === 'SHOPIFY_SERVER_ONLY' ? 503
+        : error.code === 'SHOPIFY_EXCHANGE_UNAVAILABLE' || error.code === 'SHOPIFY_NOT_RETURNABLE' ? 409
+          : 502;
+  return new WorkflowError(status, error.code, error.message, {
+    resourceId,
+    requiredAction: error.retryable
+      ? 'Refresh the current Shopify development order and try again.'
+      : 'Verify the private Shopify development-store configuration and fixture.',
+    retryable: error.retryable,
+  });
+}
+
+async function configuredCommerceSource(): Promise<CommerceSource> {
+  try {
+    return createCommerceSource();
+  } catch (error) {
+    if (error instanceof CommerceSourceError) throw sourceErrorWorkflow(error);
+    throw error;
+  }
+}
+
 function orderVersionLabel(version: number) {
   return `order-v${version}`;
 }
@@ -165,6 +228,206 @@ function safeJson<T>(value: string | null, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function sourceIndicator(mode: CommerceSourceMode): CommerceSourceIndicator {
+  return mode === 'shopify_development' ? SHOPIFY_SOURCE : SYNTHETIC_SOURCE;
+}
+
+function sourceOrderId(order: Order) {
+  return order.orderId;
+}
+
+function numericVersion(value: string, fallback = 1) {
+  const match = /(?:^|-)v(\d+)$/.exec(value);
+  if (!match) return fallback;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function normalizedSourceOrder(order: Order, orderVersion: number, itemVersion: number): Order {
+  return {
+    orderId: order.orderId,
+    orderVersion: orderVersionLabel(orderVersion),
+    currency: order.currency,
+    maskedRefundDestination: order.maskedRefundDestination,
+    status: order.status,
+    items: order.items.map((item) => ({
+      itemId: item.itemId,
+      title: item.title,
+      variantTitle: item.variantTitle,
+      unitPrice: item.unitPrice,
+      quantity: item.quantity,
+      fulfillmentStatus: item.fulfillmentStatus,
+      returnDeadline: item.returnDeadline,
+      itemVersion: `item-v${itemVersion}`,
+      returnStatus: 'none' as const,
+    })),
+    existingReturns: [],
+    // Snapshots are compared across requests; presentation timestamps are
+    // added when the order is hydrated rather than persisted in this cache.
+    generatedAt: '',
+    source: sourceIndicator(order.source.mode),
+    readOnly: true,
+  };
+}
+
+function normalizedSourceOptions(options: ReturnExchangeOptions, order: Order): ReturnExchangeOptions {
+  return {
+    orderId: order.orderId,
+    orderVersion: order.orderVersion,
+    optionsByItem: options.optionsByItem.map((option) => ({
+      itemId: option.itemId,
+      eligible: option.eligible,
+      blockedReason: option.blockedReason,
+      refundAmount: option.refundAmount,
+      refundDestinationMasked: option.refundDestinationMasked,
+      exchangeVariants: option.exchangeVariants.map((variant) => ({
+        variantId: variant.variantId,
+        label: variant.label,
+        available: variant.available,
+        additionalCost: variant.additionalCost,
+      })),
+      additionalAmountDue: option.additionalAmountDue,
+      fees: option.fees.map((fee) => ({ feeId: fee.feeId, label: fee.label, amount: fee.amount })),
+      deadline: option.deadline,
+    })),
+    dropOffOptions: options.dropOffOptions.map((method) => ({
+      methodId: method.methodId,
+      type: method.type,
+      label: method.label,
+      description: method.description,
+      fee: method.fee,
+    })),
+    policyVersion: options.policyVersion,
+    generatedAt: '',
+    source: sourceIndicator(order.source.mode),
+    readOnly: true,
+  };
+}
+
+function stableJson(value: unknown) {
+  return JSON.stringify(canonicalJson(value));
+}
+
+function sourceOptionsComparable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sourceOptionsComparable);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => key !== 'orderVersion' && key !== 'generatedAt')
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, entry]) => [key, sourceOptionsComparable(entry)]),
+    );
+  }
+  return value;
+}
+
+function sourceOptionsComparableJson(value: unknown) {
+  return JSON.stringify(sourceOptionsComparable(value));
+}
+
+function currentOptionsFromSnapshot(snapshot: SourceSnapshotRow, order: Order, now: Date): ReturnExchangeOptions {
+  const parsed = safeJson<ReturnExchangeOptions | null>(snapshot.options_json, null);
+  if (!parsed || !Array.isArray(parsed.optionsByItem) || !Array.isArray(parsed.dropOffOptions)) {
+    throw new WorkflowError(500, 'DATA_INTEGRITY_ERROR', 'The configured commerce source snapshot is invalid.', {
+      requiredAction: 'Refresh the workspace after the source snapshot is repaired.',
+    });
+  }
+  const byItem = new Map(parsed.optionsByItem.map((item) => [item.itemId, item]));
+  return {
+    ...parsed,
+    orderId: order.orderId,
+    orderVersion: order.orderVersion,
+    optionsByItem: order.items.map((item) => {
+      const option = byItem.get(item.itemId);
+      if (!option) {
+        return {
+          itemId: item.itemId,
+          eligible: false,
+          blockedReason: 'The current commerce source did not return options for this item.',
+          refundAmount: '0.00',
+          refundDestinationMasked: order.maskedRefundDestination,
+          exchangeVariants: [],
+          additionalAmountDue: '0.00',
+          fees: [],
+          deadline: item.returnDeadline,
+        };
+      }
+      if (item.returnStatus !== 'none') {
+        return {
+          ...option,
+          eligible: false,
+          blockedReason: 'A return or exchange is already pending for this item.',
+          refundAmount: '0.00',
+          additionalAmountDue: '0.00',
+        };
+      }
+      return {
+        ...option,
+        refundDestinationMasked: order.maskedRefundDestination,
+        deadline: option.deadline || item.returnDeadline,
+      };
+    }),
+    generatedAt: now.toISOString(),
+    source: order.source,
+    readOnly: true,
+  };
+}
+
+async function readSourceSnapshot(db: D1Database, workspaceId: string) {
+  return db
+    .prepare(`SELECT workspace_id, source_mode, source_label, provider_order_id, provider_order_name,
+        provider_revision, policy_version, order_json, options_json, fixture_verified, deadline_known, synced_at
+      FROM commerce_source_snapshots WHERE workspace_id = ?`)
+    .bind(workspaceId)
+    .first<SourceSnapshotRow>();
+}
+
+async function sourceStateFromDb(db: D1Database, workspaceId: string, order: Order, now: Date): Promise<RepositorySourceState> {
+  const snapshot = await readSourceSnapshot(db, workspaceId);
+  if (!snapshot) {
+    if (order.source.mode !== 'synthetic') {
+      throw new WorkflowError(500, 'DATA_INTEGRITY_ERROR', 'The Shopify development source snapshot is unavailable.', {
+        requiredAction: 'Refresh the private Site after the Shopify source is synchronized.',
+      });
+    }
+    return {
+      source: SYNTHETIC_SOURCE,
+      order,
+      options: getReturnExchangeOptions(order, now),
+      policyVersion: POLICY_VERSION,
+      policyRulesJson: POLICY_RULES_JSON,
+      providerOrderId: `synthetic:order:${order.orderId}`,
+      providerOrderName: order.orderId,
+      providerRevision: order.orderVersion,
+      fixtureVerified: true,
+      deadlineKnown: true,
+    };
+  }
+  const source = sourceIndicator(snapshot.source_mode);
+  if (snapshot.source_mode !== order.source.mode) {
+    throw new WorkflowError(409, 'UNAUTHORIZED', 'The commerce source does not belong to this authenticated workspace.', {
+      requiredAction: 'Open the private Site with the matching authenticated workspace.',
+    });
+  }
+  if (snapshot.fixture_verified !== 1) {
+    throw new WorkflowError(500, 'DATA_INTEGRITY_ERROR', 'The commerce source snapshot is not a verified test fixture.', {
+      requiredAction: 'Refresh the workspace after the verified source fixture is synchronized.',
+    });
+  }
+  return {
+    source,
+    order,
+    options: currentOptionsFromSnapshot(snapshot, order, now),
+    policyVersion: snapshot.policy_version,
+    policyRulesJson: snapshot.source_mode === 'synthetic' ? POLICY_RULES_JSON : snapshot.options_json,
+    providerOrderId: snapshot.provider_order_id,
+    providerOrderName: snapshot.provider_order_name,
+    providerRevision: snapshot.provider_revision,
+    fixtureVerified: true,
+    deadlineKnown: snapshot.deadline_known === 1,
+  };
 }
 
 async function ensureSchema(db: D1Database) {
@@ -288,11 +551,229 @@ function seedStatements(db: D1Database, workspaceId: string, now: Date) {
   ];
 }
 
-async function resolveWorkspace(db: D1Database, principal: Principal, now: Date) {
+function workspaceIdentity(principal: Principal, sourceMode: CommerceSourceMode) {
+  return sourceMode === 'synthetic' ? principal.id : `${sourceMode}:${principal.id}`;
+}
+
+function normalizedItemVersion(item: Order['items'][number]) {
+  return numericVersion(item.itemVersion);
+}
+
+function sourceDataStatements(
+  db: D1Database,
+  workspaceId: string,
+  order: Order,
+  policyVersion: string,
+  policyRulesJson: string,
+  now: Date,
+) {
+  const createdAt = now.toISOString();
+  const orderVersion = numericVersion(order.orderVersion);
+  return [
+    db
+      .prepare(`INSERT INTO orders
+        (workspace_id, order_id, order_version, currency, masked_refund_destination, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(
+        workspaceId,
+        sourceOrderId(order),
+        orderVersion,
+        order.currency,
+        order.maskedRefundDestination,
+        order.status,
+        createdAt,
+        createdAt,
+      ),
+    ...order.items.map((item) => db
+      .prepare(`INSERT INTO order_items
+        (workspace_id, order_id, item_id, title, variant_title, unit_price_minor, quantity, fulfillment_status,
+          return_deadline, return_status, exchange_variant_id, item_version, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', NULL, ?, ?, ?)`)
+      .bind(
+        workspaceId,
+        sourceOrderId(order),
+        item.itemId,
+        item.title,
+        item.variantTitle,
+        parseMoney(item.unitPrice),
+        item.quantity,
+        item.fulfillmentStatus,
+        item.returnDeadline,
+        normalizedItemVersion(item),
+        createdAt,
+        createdAt,
+      )),
+    db
+      .prepare(`INSERT INTO return_policies (workspace_id, policy_version, effective_at, rules_json)
+        VALUES (?, ?, ?, ?)`)
+      .bind(workspaceId, policyVersion, createdAt, policyRulesJson),
+  ];
+}
+
+function sourceSnapshotStatement(
+  db: D1Database,
+  workspaceId: string,
+  read: CommerceOrderRead,
+  options: ReturnExchangeOptions,
+  order: Order,
+  now: Date,
+) {
+  const source = read.provider.source;
+  return db
+    .prepare(`INSERT INTO commerce_source_snapshots
+      (workspace_id, source_mode, source_label, provider_order_id, provider_order_name, provider_revision,
+        policy_version, order_json, options_json, fixture_verified, deadline_known, synced_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(workspace_id) DO UPDATE SET
+        source_mode = excluded.source_mode,
+        source_label = excluded.source_label,
+        provider_order_id = excluded.provider_order_id,
+        provider_order_name = excluded.provider_order_name,
+        provider_revision = excluded.provider_revision,
+        policy_version = excluded.policy_version,
+        order_json = excluded.order_json,
+        options_json = excluded.options_json,
+        fixture_verified = excluded.fixture_verified,
+        deadline_known = excluded.deadline_known,
+        synced_at = excluded.synced_at`)
+    .bind(
+      workspaceId,
+      source.mode,
+      source.label,
+      read.provider.providerOrderId,
+      read.provider.providerOrderName,
+      read.provider.providerRevision,
+      options.policyVersion,
+      stableJson(order),
+      stableJson(options),
+      read.provider.fixtureVerified ? 1 : 0,
+      read.provider.deadlineKnown ? 1 : 0,
+      now.toISOString(),
+    );
+}
+
+async function syncSourceSnapshot(
+  db: D1Database,
+  workspaceId: string,
+  source: CommerceSource,
+  now: Date,
+) {
+  let read: CommerceOrderRead;
+  let readOptions: CommerceOptionsRead;
+  try {
+    read = await source.getOrder(SYNTHETIC_ORDER_ID, { now });
+    if (read.order.orderId !== SYNTHETIC_ORDER_ID || read.provider.fixtureVerified !== true) {
+      throw new CommerceSourceError('SHOPIFY_FIXTURE_REJECTED', 'The configured commerce source did not return the verified AAM-2048 fixture.');
+    }
+    readOptions = await source.getReturnExchangeOptions(read, read.order.items.map((item) => item.itemId), { now });
+  } catch (error) {
+    if (error instanceof CommerceSourceError) throw sourceErrorWorkflow(error, SYNTHETIC_ORDER_ID);
+    throw error;
+  }
+
+  const existingSnapshot = await readSourceSnapshot(db, workspaceId);
+  const existingOrder = await db
+    .prepare('SELECT order_version FROM orders WHERE workspace_id = ? AND order_id = ?')
+    .bind(workspaceId, SYNTHETIC_ORDER_ID)
+    .first<{ order_version: number }>();
+  const currentOrderVersion = Number(existingOrder?.order_version ?? 0);
+  const nextOrderVersion = currentOrderVersion > 0 ? currentOrderVersion : 1;
+  const normalizedOrder = normalizedSourceOrder(read.order, nextOrderVersion, 1);
+  const normalizedOptions = normalizedSourceOptions(readOptions.options, normalizedOrder);
+  const normalizedOptionsJson = stableJson(normalizedOptions);
+  const providerChanged = !existingSnapshot
+    || existingSnapshot.provider_revision !== read.provider.providerRevision
+    || existingSnapshot.provider_order_id !== read.provider.providerOrderId;
+  const optionsChanged = Boolean(existingSnapshot
+    && sourceOptionsComparableJson(safeJson(existingSnapshot.options_json, null))
+      !== sourceOptionsComparableJson(normalizedOptions));
+
+  if (source.kind === 'synthetic') {
+    await ensureWorkspaceSeed(db, workspaceId, {
+      id: workspaceId,
+      email: null,
+      displayName: workspaceId,
+      localDevelopment: true,
+    }, now);
+    if (!existingSnapshot) {
+      await db.batch([
+        sourceSnapshotStatement(db, workspaceId, read, normalizedOptions, normalizedOrder, now),
+      ]);
+    }
+    return;
+  }
+
+  if (!existingSnapshot || !existingOrder) {
+    const policyVersion = readOptions.options.policyVersion;
+    await db.batch([
+      ...sourceDataStatements(db, workspaceId, normalizedOrder, policyVersion, normalizedOptionsJson, now),
+      sourceSnapshotStatement(db, workspaceId, read, normalizedOptions, normalizedOrder, now),
+    ]);
+    return;
+  }
+
+  if (!providerChanged && !optionsChanged) return;
+
+  const nextVersion = currentOrderVersion + 1;
+  const refreshedOrder = normalizedSourceOrder(read.order, nextVersion, 1);
+  const refreshedOptions = normalizedSourceOptions(readOptions.options, refreshedOrder);
+  const refreshedOptionsJson = stableJson(refreshedOptions);
+  const sequence = await nextAuditSequence(db, workspaceId);
+  const audit = auditStatement(db, workspaceId, sequence, {
+    eventType: 'commerce_source_refreshed',
+    resourceType: 'order',
+    resourceId: SYNTHETIC_ORDER_ID,
+    resourceVersionBefore: orderVersionLabel(currentOrderVersion),
+    resourceVersionAfter: orderVersionLabel(nextVersion),
+    actorId: workspaceId,
+    details: {
+      sourceMode: source.kind,
+      providerRevisionChanged: providerChanged,
+      optionsChanged,
+      fixtureVerified: read.provider.fixtureVerified,
+    },
+    createdAt: now.toISOString(),
+  });
+  await db.batch([
+    db.prepare('DELETE FROM order_items WHERE workspace_id = ? AND order_id = ?').bind(workspaceId, SYNTHETIC_ORDER_ID),
+    db.prepare('DELETE FROM return_policies WHERE workspace_id = ?').bind(workspaceId),
+    db
+      .prepare(`UPDATE orders SET order_version = ?, currency = ?, masked_refund_destination = ?, status = ?, updated_at = ?
+        WHERE workspace_id = ? AND order_id = ?`)
+      .bind(nextVersion, refreshedOrder.currency, refreshedOrder.maskedRefundDestination, refreshedOrder.status, now.toISOString(), workspaceId, SYNTHETIC_ORDER_ID),
+    ...refreshedOrder.items.map((item) => db
+      .prepare(`INSERT INTO order_items
+        (workspace_id, order_id, item_id, title, variant_title, unit_price_minor, quantity, fulfillment_status,
+          return_deadline, return_status, exchange_variant_id, item_version, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', NULL, 1, ?, ?)`)
+      .bind(
+        workspaceId,
+        SYNTHETIC_ORDER_ID,
+        item.itemId,
+        item.title,
+        item.variantTitle,
+        parseMoney(item.unitPrice),
+        item.quantity,
+        item.fulfillmentStatus,
+        item.returnDeadline,
+        now.toISOString(),
+        now.toISOString(),
+      )),
+    db
+      .prepare(`INSERT INTO return_policies (workspace_id, policy_version, effective_at, rules_json)
+        VALUES (?, ?, ?, ?)`)
+      .bind(workspaceId, refreshedOptions.policyVersion, now.toISOString(), refreshedOptionsJson),
+    sourceSnapshotStatement(db, workspaceId, read, refreshedOptions, refreshedOrder, now),
+    audit.statement,
+  ]);
+}
+
+async function resolveWorkspace(db: D1Database, principal: Principal, sourceMode: CommerceSourceMode, now: Date) {
+  const identity = workspaceIdentity(principal, sourceMode);
   const read = () => db
     .prepare(`SELECT workspace_id, authenticated_user_id, display_name, data_mode
       FROM shopper_workspaces WHERE authenticated_user_id = ?`)
-    .bind(principal.id)
+    .bind(identity)
     .first<WorkspaceRow>();
   let row = await read();
   if (!row) {
@@ -301,13 +782,21 @@ async function resolveWorkspace(db: D1Database, principal: Principal, now: Date)
       .prepare(`INSERT OR IGNORE INTO shopper_workspaces
         (workspace_id, authenticated_user_id, display_name, data_mode, created_at, updated_at)
         VALUES (?, ?, ?, 'synthetic_only', ?, ?)`)
-      .bind(principal.id, principal.id, principal.displayName, createdAt, createdAt)
+      .bind(identity, identity, principal.displayName, createdAt, createdAt)
       .run();
     row = await read();
   }
-  if (!row || row.authenticated_user_id !== principal.id || row.data_mode !== 'synthetic_only') {
-    throw new WorkflowError(403, 'UNAUTHORIZED', 'A valid synthetic shopper workspace is required.', {
-      requiredAction: 'Open the private Site with the ChatGPT account that owns this workspace.',
+  // The legacy D1 table intentionally remains synthetic-only for migration
+  // compatibility. Source ownership is enforced by the composite identity
+  // and commerce_source_snapshots row above.
+  if (!row || row.authenticated_user_id !== identity || row.data_mode !== 'synthetic_only') {
+    throw new WorkflowError(403, 'UNAUTHORIZED', 'A valid authenticated commerce workspace is required.', {
+      requiredAction: 'Open the private Site with the authenticated account that owns this workspace.',
+    });
+  }
+  if (row.workspace_id !== identity) {
+    throw new WorkflowError(403, 'UNAUTHORIZED', 'The commerce workspace does not match the authenticated source.', {
+      requiredAction: 'Open the private Site with the matching authenticated workspace.',
     });
   }
   return row;
@@ -350,19 +839,25 @@ async function ensureWorkspaceSeed(db: D1Database, workspaceId: string, principa
 }
 
 async function readyRepository(principal: Principal, now: Date) {
+  const source = await configuredCommerceSource();
   const db = getD1();
   await ensureSchema(db);
-  const workspace = await resolveWorkspace(db, principal, now);
-  await ensureWorkspaceSeed(db, workspace.workspace_id, principal, now);
-  return { db, workspaceId: workspace.workspace_id };
+  const workspace = await resolveWorkspace(db, principal, source.kind, now);
+  await syncSourceSnapshot(db, workspace.workspace_id, source, now);
+  return { db, workspaceId: workspace.workspace_id, source };
 }
 
-function hydrateOrder(row: OrderRow, itemRows: ItemRow[], now: Date): Order {
+function hydrateOrder(
+  row: OrderRow,
+  itemRows: ItemRow[],
+  now: Date,
+  source: CommerceSourceIndicator = SYNTHETIC_SOURCE,
+): Order {
   const items = itemRows.map((item) => {
     if (!['none', 'refund_pending', 'exchange_reserved'].includes(item.return_status)) {
-      throw new WorkflowError(500, 'DATA_INTEGRITY_ERROR', 'An order item has an unsupported synthetic return state.', {
+      throw new WorkflowError(500, 'DATA_INTEGRITY_ERROR', 'An order item has an unsupported return state.', {
         resourceId: item.item_id,
-        requiredAction: 'Reset the synthetic demo before continuing.',
+        requiredAction: 'Refresh the workspace after the return state is repaired.',
       });
     }
     const returnStatus = item.return_status as ItemReturnStatus;
@@ -393,6 +888,7 @@ function hydrateOrder(row: OrderRow, itemRows: ItemRow[], now: Date): Order {
         status: item.returnStatus,
       })),
     generatedAt: now.toISOString(),
+    source,
     readOnly: true,
   };
 }
@@ -415,7 +911,9 @@ async function ownedOrder(db: D1Database, workspaceId: string, orderId: string, 
       FROM order_items WHERE workspace_id = ? AND order_id = ? ORDER BY rowid ASC`)
     .bind(workspaceId, orderId)
     .all<ItemRow>();
-  return { row, itemRows: result.results, order: hydrateOrder(row, result.results, now) };
+  const snapshot = await readSourceSnapshot(db, workspaceId);
+  const source = snapshot ? sourceIndicator(snapshot.source_mode) : SYNTHETIC_SOURCE;
+  return { row, itemRows: result.results, order: hydrateOrder(row, result.results, now, source) };
 }
 
 async function planRows(db: D1Database, workspaceId: string) {
@@ -469,7 +967,13 @@ function hydrateAction(row: ActionRow, order: Order): ItemResolution {
   };
 }
 
-function visiblePlanStatus(row: PlanRow, actions: ActionRow[], order: Order, now: Date): PlanStatus {
+function visiblePlanStatus(
+  row: PlanRow,
+  actions: ActionRow[],
+  order: Order,
+  now: Date,
+  currentPolicyVersion = order.source.mode === 'synthetic' ? POLICY_VERSION : row.policy_version,
+): PlanStatus {
   if (row.status === 'applied' || row.status === 'rejected') return row.status;
   if (now.getTime() >= new Date(row.expires_at).getTime()) return 'expired';
   const staleItems = actions.some((action) => {
@@ -479,14 +983,21 @@ function visiblePlanStatus(row: PlanRow, actions: ActionRow[], order: Order, now
   const stagedItemVersions = safeJson<Record<string, string>>(row.item_versions_json, {});
   const currentItemVersions = Object.fromEntries(order.items.map((item) => [item.itemId, item.itemVersion]));
   const staleItemSnapshot = JSON.stringify(canonicalJson(stagedItemVersions)) !== JSON.stringify(canonicalJson(currentItemVersions));
-  if (row.expected_order_version !== Number(order.orderVersion.replace('order-v', '')) || row.policy_version !== POLICY_VERSION || staleItems || staleItemSnapshot) {
+  if (row.expected_order_version !== Number(order.orderVersion.replace('order-v', '')) || row.policy_version !== currentPolicyVersion || staleItems || staleItemSnapshot) {
     return 'stale';
   }
   return row.status;
 }
 
-function hydratePlan(row: PlanRow, rows: ActionRow[], order: Order, principal: Principal, now: Date): ResolutionPlan {
-  const status = visiblePlanStatus(row, rows, order, now);
+function hydratePlan(
+  row: PlanRow,
+  rows: ActionRow[],
+  order: Order,
+  principal: Principal,
+  now: Date,
+  currentPolicyVersion?: string,
+): ResolutionPlan {
+  const status = visiblePlanStatus(row, rows, order, now, currentPolicyVersion);
   return {
     planId: row.plan_id,
     planVersion: planVersionLabel(row.plan_version),
@@ -564,21 +1075,34 @@ function hydrateAudit(row: AuditRow, principal: Principal): AuditEvent {
 async function snapshotFromDb(db: D1Database, workspaceId: string, principal: Principal, now: Date): Promise<WorkspaceSnapshot> {
   await assertCurrentPolicy(db, workspaceId, SYNTHETIC_ORDER_ID, now);
   const { order } = await ownedOrder(db, workspaceId, SYNTHETIC_ORDER_ID, now);
+  const sourceState = await sourceStateFromDb(db, workspaceId, order, now);
   const [plans, actions, audits] = await Promise.all([
     planRows(db, workspaceId),
     actionRows(db, workspaceId),
     auditRows(db, workspaceId),
   ]);
   return {
-    store: { id: 'morrow-and-pine', name: 'Morrow & Pine', dataMode: 'synthetic_only' },
+    store: {
+      id: sourceState.source.mode === 'synthetic' ? 'morrow-and-pine' : 'aam-returns-test',
+      name: sourceState.source.mode === 'synthetic' ? 'Morrow & Pine' : 'AAM Returns Test',
+      dataMode: sourceState.source.mode,
+    },
+    source: sourceState.source,
     viewer: {
       actorId: principal.id,
       displayName: principal.displayName,
       localDevelopment: principal.localDevelopment,
     },
     order,
-    options: getReturnExchangeOptions(order, now),
-    plans: plans.map((plan) => hydratePlan(plan, actions.filter((action) => action.plan_id === plan.plan_id), order, principal, now)),
+    options: sourceState.options,
+    plans: plans.map((plan) => hydratePlan(
+      plan,
+      actions.filter((action) => action.plan_id === plan.plan_id),
+      order,
+      principal,
+      now,
+      sourceState.policyVersion,
+    )),
     auditEvents: audits.map((row) => hydrateAudit(row, principal)),
     generatedAt: now.toISOString(),
     readOnly: true,
@@ -626,6 +1150,7 @@ export async function getOptions(
   const { db, workspaceId } = await readyRepository(principal, now);
   const { row, order } = await ownedOrder(db, workspaceId, input.orderId, now);
   await assertCurrentPolicy(db, workspaceId, input.orderId, now);
+  const sourceState = await sourceStateFromDb(db, workspaceId, order, now);
   if (row.order_version !== input.expectedOrderVersion) {
     throw new WorkflowError(409, 'STALE_ORDER', 'The order changed before its options were read.', {
       resourceId: input.orderId,
@@ -641,7 +1166,7 @@ export async function getOptions(
       requiredAction: 'Use only item IDs returned by get_order.',
     });
   }
-  const allOptions = getReturnExchangeOptions(order, now);
+  const allOptions = sourceState.options;
   const selected = { ...allOptions, optionsByItem: allOptions.optionsByItem.filter((item) => input.itemIds.includes(item.itemId)) };
   if (options?.auditTool) {
     const sequence = await nextAuditSequence(db, workspaceId);
@@ -653,7 +1178,7 @@ export async function getOptions(
       resourceVersionAfter: order.orderVersion,
       actorId: principal.id,
       argumentsHash: await hashArguments(input),
-      details: { itemIds: input.itemIds, policyVersion: POLICY_VERSION },
+      details: { itemIds: input.itemIds, policyVersion: sourceState.policyVersion, sourceMode: sourceState.source.mode },
       createdAt: now.toISOString(),
     });
     await audit.statement.run();
@@ -768,6 +1293,11 @@ function immutablePlanGuard(workspaceId: string, row: PlanRow, actions: ActionRo
 }
 
 async function assertCurrentPolicy(db: D1Database, workspaceId: string, resourceId: string, now: Date) {
+  const snapshot = await readSourceSnapshot(db, workspaceId);
+  const expectedPolicyVersion = snapshot?.policy_version ?? POLICY_VERSION;
+  const expectedPolicyRules = snapshot
+    ? snapshot.source_mode === 'synthetic' ? POLICY_RULES_JSON : snapshot.options_json
+    : POLICY_RULES_JSON;
   const policy = await db
     .prepare(`SELECT policy_version, effective_at, rules_json FROM return_policies
       WHERE workspace_id = ? ORDER BY effective_at DESC, policy_version DESC LIMIT 1`)
@@ -780,8 +1310,8 @@ async function assertCurrentPolicy(db: D1Database, workspaceId: string, resource
   if (
     !policy
     || Number(count?.count ?? 0) !== 1
-    || policy.policy_version !== POLICY_VERSION
-    || policy.rules_json !== POLICY_RULES_JSON
+    || policy.policy_version !== expectedPolicyVersion
+    || policy.rules_json !== expectedPolicyRules
     || new Date(policy.effective_at).getTime() > now.getTime()
   ) {
     throw new WorkflowError(409, 'POLICY_CHANGED', 'The merchant return policy changed after this plan was staged.', {
@@ -807,7 +1337,8 @@ async function validateCurrentPlan(
     });
   }
   await assertCurrentPolicy(db, workspaceId, row.plan_id, now);
-  if (row.policy_version !== POLICY_VERSION) {
+  const sourceState = await sourceStateFromDb(db, workspaceId, order, now);
+  if (row.policy_version !== sourceState.policyVersion) {
     throw new WorkflowError(409, 'POLICY_CHANGED', 'The staged plan references an outdated merchant policy.', {
       resourceId: row.plan_id,
       requiredAction: 'Read the current options and stage a new plan.',
@@ -834,7 +1365,7 @@ async function validateCurrentPlan(
   const method: ReturnMethodPreference = safeJson<DropOffOption | null>(row.return_method_json, null)?.type === 'mail'
     ? 'mail'
     : 'any_free_method';
-  const recalculated = calculateResolutionPlan(order, getReturnExchangeOptions(order, now), intents, method);
+  const recalculated = calculateResolutionPlan(order, sourceState.options, intents, method);
   if (calculationFingerprint(recalculated) !== calculationFingerprint(storedCalculation(row, actions, order))) {
     throw new WorkflowError(409, 'POLICY_CHANGED', 'The authoritative options no longer produce the staged plan.', {
       resourceId: row.plan_id,
@@ -873,17 +1404,20 @@ export async function stageResolutionPlan(
     });
   }
   await assertCurrentPolicy(db, workspaceId, input.orderId, now);
+  const sourceState = await sourceStateFromDb(db, workspaceId, order, now);
   const count = await db
     .prepare('SELECT COUNT(*) AS count FROM resolution_plans WHERE workspace_id = ?')
     .bind(workspaceId)
     .first<{ count: number }>();
   if (Number(count?.count ?? 0) >= MAX_PLANS_PER_WORKSPACE) {
-    throw new WorkflowError(429, 'PLAN_LIMIT_REACHED', 'This synthetic workspace reached its plan history limit.', {
-      requiredAction: 'Use the page-only reset control before staging another plan.',
+    throw new WorkflowError(429, 'PLAN_LIMIT_REACHED', 'This commerce workspace reached its plan history limit.', {
+      requiredAction: sourceState.source.mode === 'synthetic'
+        ? 'Use the page-only reset control before staging another plan.'
+        : 'Read the current plan history before staging another plan.',
     });
   }
 
-  const calculation = calculateResolutionPlan(order, getReturnExchangeOptions(order, now), input.intents, input.preferredReturnMethod);
+  const calculation = calculateResolutionPlan(order, sourceState.options, input.intents, input.preferredReturnMethod);
   const planId = `PLAN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   const createdAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + PLAN_TTL_MS).toISOString();
@@ -902,6 +1436,7 @@ export async function stageResolutionPlan(
       orderVersion: order.orderVersion,
       blockedItems: calculation.blockedItems.length,
       submitted: false,
+      sourceMode: sourceState.source.mode,
     },
     createdAt,
   });
@@ -928,8 +1463,8 @@ export async function stageResolutionPlan(
       input.orderId,
       input.expectedOrderVersion,
       workspaceId,
-      POLICY_VERSION,
-      POLICY_RULES_JSON,
+      sourceState.policyVersion,
+      sourceState.policyRulesJson,
       workspaceId,
       workspaceId,
       MAX_PLANS_PER_WORKSPACE,
@@ -951,7 +1486,7 @@ export async function stageResolutionPlan(
           planId,
           input.orderId,
           input.expectedOrderVersion,
-          POLICY_VERSION,
+          sourceState.policyVersion,
           JSON.stringify(Object.fromEntries(order.items.map((item) => [item.itemId, item.itemVersion]))),
           JSON.stringify(input.intents),
           calculation.summary,
@@ -1064,6 +1599,7 @@ export async function decideResolutionPlan(
     });
   }
   await validateCurrentPlan(db, workspaceId, current.row, current.actions, current.order, now);
+  const sourceState = await sourceStateFromDb(db, workspaceId, current.order, now);
   if (input.decision === 'approve') {
     if (current.plan.blockedItems.length > 0) {
       throw new WorkflowError(422, 'INVALID_INPUT', 'A plan with blocked items cannot be approved.', {
@@ -1083,7 +1619,7 @@ export async function decideResolutionPlan(
     resourceVersionAfter: planVersionLabel(input.expectedPlanVersion),
     actorId: principal.id,
     argumentsHash: await hashArguments({ ...input, reason: input.reason ? '[provided]' : null }),
-    details: { pageOnly: true, reasonProvided: Boolean(input.reason) },
+    details: { pageOnly: true, reasonProvided: Boolean(input.reason), sourceMode: sourceState.source.mode },
     createdAt: decidedAt,
   });
   const itemChecks = current.order.items.map(() => `EXISTS (
@@ -1119,14 +1655,14 @@ export async function decideResolutionPlan(
         input.planId,
         input.expectedPlanVersion,
         current.row.expected_order_version,
-        POLICY_VERSION,
+        sourceState.policyVersion,
         guardAt,
         workspaceId,
         current.row.order_id,
         current.row.expected_order_version,
         workspaceId,
-        POLICY_VERSION,
-        POLICY_RULES_JSON,
+        sourceState.policyVersion,
+        sourceState.policyRulesJson,
         workspaceId,
         ...itemBindings,
         ...contentGuard.bindings,
@@ -1180,7 +1716,7 @@ async function existingExecution(db: D1Database, workspaceId: string, planId: st
 function duplicateExecutionError(planId: string, executionId?: string) {
   return new WorkflowError(409, 'DUPLICATE_EXECUTION', 'This plan was already applied. No second return or exchange was created.', {
     resourceId: planId,
-    requiredAction: 'Read the plan to inspect the existing synthetic result.',
+    requiredAction: 'Read the plan to inspect the existing simulated result.',
     details: executionId ? { existingResolutionId: executionId } : undefined,
   });
 }
@@ -1217,6 +1753,7 @@ export async function applyApprovedResolution(
     });
   }
   const calculation = await validateCurrentPlan(db, workspaceId, current.row, current.actions, current.order, now);
+  const sourceState = await sourceStateFromDb(db, workspaceId, current.order, now);
   if (calculation.blockedItems.length > 0) {
     throw new WorkflowError(422, 'INVALID_INPUT', 'A plan with blocked items cannot be applied.', {
       resourceId: input.planId,
@@ -1236,7 +1773,9 @@ export async function applyApprovedResolution(
     outcome: resolution.resolvedOutcome,
   })));
   const actionAudits = actionable.map((resolution, index) => auditStatement(db, workspaceId, firstSequence + index, {
-    eventType: resolution.resolvedOutcome === 'refund' ? 'synthetic_refund_pending' : 'synthetic_exchange_reserved',
+    eventType: current.order.source.mode === 'synthetic'
+      ? resolution.resolvedOutcome === 'refund' ? 'synthetic_refund_pending' : 'synthetic_exchange_reserved'
+      : resolution.resolvedOutcome === 'refund' ? 'shopify_simulated_refund_pending' : 'shopify_simulated_exchange_reserved',
     toolName: 'apply_approved_resolution',
     resourceType: 'order_item',
     resourceId: resolution.itemId,
@@ -1261,7 +1800,14 @@ export async function applyApprovedResolution(
     resourceVersionAfter: planVersionLabel(input.expectedPlanVersion),
     actorId: principal.id,
     argumentsHash: await hashArguments(input),
-    details: { executionId, orderVersionBefore, orderVersionAfter, simulated: true },
+    details: {
+      executionId,
+      orderVersionBefore,
+      orderVersionAfter,
+      sourceMode: current.order.source.mode,
+      executionMode: 'simulated_only',
+      simulated: true,
+    },
     createdAt: appliedAt,
   });
   const auditEventIds = [...actionAudits.map((audit) => audit.eventId), applyAudit.eventId];
@@ -1277,6 +1823,8 @@ export async function applyApprovedResolution(
     dropOffMethod: calculation.returnMethod?.label ?? null,
     qrCodeReference: calculation.returnMethod?.type === 'free_dropoff' ? 'AAM-QR-2048' : null,
     auditEventIds,
+    sourceMode: current.order.source.mode,
+    executionMode: 'simulated_only',
     simulatedOnly: true,
   };
   const itemChecks = current.order.items.map(() => `EXISTS (
@@ -1313,7 +1861,7 @@ export async function applyApprovedResolution(
       input.expectedPlanVersion,
       input.expectedPlanVersion,
       orderVersionBefore,
-      POLICY_VERSION,
+      sourceState.policyVersion,
       guardAt,
       workspaceId,
       input.planId,
@@ -1322,8 +1870,8 @@ export async function applyApprovedResolution(
       current.row.order_id,
       orderVersionBefore,
       workspaceId,
-      POLICY_VERSION,
-      POLICY_RULES_JSON,
+      sourceState.policyVersion,
+      sourceState.policyRulesJson,
       workspaceId,
       ...itemBindings,
       ...contentGuard.bindings,
@@ -1419,7 +1967,12 @@ export async function makeOrderStale(
   options?: { now?: Date },
 ) {
   const now = options?.now ?? new Date();
-  const { db, workspaceId } = await readyRepository(principal, now);
+  const { db, workspaceId, source } = await readyRepository(principal, now);
+  if (source.kind !== 'synthetic') {
+    throw new WorkflowError(403, 'UNAUTHORIZED', 'Synthetic state-change controls are unavailable for a Shopify development source.', {
+      requiredAction: 'Use the Shopify development source read path instead of synthetic test controls.',
+    });
+  }
   const createdAt = now.toISOString();
   const eventKey = `stale_order:${input.idempotencyKey}`;
   const existing = await db
@@ -1478,7 +2031,12 @@ export async function resetDemoWorkspace(
   options?: { now?: Date },
 ) {
   const now = options?.now ?? new Date();
-  const { db, workspaceId } = await readyRepository(principal, now);
+  const { db, workspaceId, source } = await readyRepository(principal, now);
+  if (source.kind !== 'synthetic') {
+    throw new WorkflowError(403, 'UNAUTHORIZED', 'Synthetic reset controls are unavailable for a Shopify development source.', {
+      requiredAction: 'Use a synthetic source before running the reset control.',
+    });
+  }
   const createdAt = now.toISOString();
   const eventKey = `reset:${input.idempotencyKey}`;
   const existing = await db

@@ -1,5 +1,6 @@
 import type {
   BlockedItem,
+  CommerceSourceIndicator,
   DropOffOption,
   ExactDiff,
   Fee,
@@ -13,6 +14,12 @@ import type {
 export const POLICY_VERSION = 'aam-returns-policy-v1';
 export const PLAN_TTL_MS = 15 * 60 * 1000;
 export const SYNTHETIC_ORDER_ID = 'AAM-2048';
+export const SYNTHETIC_SOURCE: CommerceSourceIndicator = {
+  mode: 'synthetic',
+  label: 'Synthetic merchant',
+  authoritativeRead: 'synthetic_policy',
+  executionMode: 'simulated_only',
+};
 export const ITEM_IDS = {
   jacket: 'ITEM-JACKET',
   shoes: 'ITEM-SHOES',
@@ -82,6 +89,7 @@ export function getReturnExchangeOptions(order: Order, now = new Date()): Return
     dropOffOptions,
     policyVersion: POLICY_VERSION,
     generatedAt: now.toISOString(),
+    source: order.source,
     readOnly: true,
   };
 }
@@ -197,7 +205,9 @@ function resolveItem(
       refundAmount: option.refundAmount,
       additionalCost: '0.00',
       policyRuleIds: ['AAM-POL-RETURN-001'],
-      rationale: `This delivered item is returnable through ${new Date(option.deadline).toLocaleDateString('en-US')}.`,
+      rationale: options.source.mode === 'shopify_development'
+        ? 'Shopify currently marks this delivered item returnable; its Admin returnability response did not include a deadline.'
+        : `This delivered item is returnable through ${new Date(option.deadline).toLocaleDateString('en-US')}.`,
       blockedReason: null,
     };
   }

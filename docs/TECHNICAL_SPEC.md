@@ -2,20 +2,25 @@
 
 ## Architecture goal
 
-Reuse the proven Intake Rescue infrastructure without preserving its healthcare domain model.
+Use the proven workflow and safety boundaries without preserving the Intake Rescue healthcare domain model. The commerce provider is a read boundary; the application owns the review plan, page approval, audit trail, and simulated execution.
 
 ```text
 ChatGPT browser agent
-        ↓ WebMCP
+        ↓ WebMCP (exactly five vendor-neutral tools)
 Page-registered tools
         ↓
 Server workflow services
         ↓
-Deterministic order / policy / proposal logic
-        ↓
-D1 synthetic workspace
-        ↕
-Ordinary accessible shopper page
+Commerce source read boundary
+  ┌───────────────┴────────────────┐
+  │                                │
+Synthetic source       Shopify development source
+                         Admin GraphQL read-only
+  └───────────────┬────────────────┘
+                  ↓
+      D1 source snapshot + workflow state
+                  ↕
+        Ordinary accessible shopper page
 ```
 
 ## Stack
@@ -29,6 +34,7 @@ Keep the existing stack unless a blocker is verified:
 - Vitest
 - Browser/end-to-end tests
 - `document.modelContext.registerTool(...)`
+- Server-only commerce source adapters with an explicit synthetic default.
 
 ## Domain model
 
@@ -40,6 +46,8 @@ authenticated_user_id
 created_at
 updated_at
 ```
+
+The logical workspace identity is source-specific: synthetic mode uses the authenticated principal, while Shopify development mode uses `shopify_development:<authenticated principal>`. The legacy table remains migration-compatible; source ownership is enforced by this identity and the source snapshot below.
 
 ### `orders`
 
@@ -147,6 +155,25 @@ result_json
 created_at
 ```
 
+### `commerce_source_snapshots`
+
+```text
+workspace_id
+source_mode
+source_label
+provider_order_id
+provider_order_name
+provider_revision
+policy_version
+order_json
+options_json
+fixture_verified
+deadline_known
+synced_at
+```
+
+Shopify reads are normalized into a source-specific D1 snapshot before workflow services use them for subsequent reads and version guards. The snapshot contains only the minimum normalized order/options data, provider identifiers, revision, policy, fixture, and deadline-availability metadata. It never contains client credentials, access tokens, addresses, phone numbers, or unmasked payment data. Synthetic mode uses the same repository boundary and remains the default fallback.
+
 ### `resolution_audit_events`
 
 ```text
@@ -227,6 +254,18 @@ Requirements:
 - Do not use `exposedTo` unless there is a verified cross-origin requirement.
 - Send `Permissions-Policy: tools=(self)` and keep tool access same-origin.
 
+The frozen page surface is exactly these five tools and no approval/rejection tool:
+
+```text
+get_order
+get_return_exchange_options
+stage_resolution_plan
+get_resolution_plan
+apply_approved_resolution
+```
+
+The first, second, and fourth tools are read-only. Staging records a reviewable proposal only. Applying is a state-changing application operation, but remains local and `simulated_only`, including when the source is Shopify. The page's ordinary Approve and Reject controls are the only approval boundary.
+
 ## Normal-page fallback
 
 The ordinary page must provide:
@@ -243,20 +282,31 @@ The ordinary page must provide:
 
 The WebMCP tools and ordinary buttons call the same server services.
 
-## Synthetic mode
+## Commerce-source boundary
 
-The current challenge build uses deterministic synthetic data and simulated effects.
+`createCommerceSource()` selects synthetic data unless `AAM_COMMERCE_SOURCE=shopify_development` is explicitly set on the server. Shopify development mode accepts only these server-side settings:
 
-A future Shopify development-store mode may use:
+```text
+AAM_COMMERCE_SOURCE=shopify_development
+SHOPIFY_SHOP=aam-returns-test[.myshopify.com]
+SHOPIFY_CLIENT_ID=<server secret>
+SHOPIFY_CLIENT_SECRET=<server secret>
+SHOPIFY_ORDER_ID=gid://shopify/Order/6127714500659
+```
 
-- Customer Account API for authenticated order and return eligibility.
-- Official return-request capabilities.
-- Admin GraphQL API only with authorized app credentials and required scopes.
-- A request-only challenge proof that explicitly excludes `returnProcess`, refunds, payments, fulfillment release, and carrier operations. Any post-challenge processing design must use then-current official APIs under a separate owner and production-safety review.
+The adapter normalizes the shop to `aam-returns-test.myshopify.com` and rejects another store or order. The allowlisted display name is `AAM-2048`; the accepted fictional fixture also has the fixed product SKUs `AAM-JACKET-MID-M`, `AAM-SHOE-STONE-085`, `AAM-SHOE-STONE-090`, and `AAM-COFFEE-BLACK`. Shopify client credentials are exchanged for a temporary Admin token on the server and are never exposed to the page, persisted in D1, or written to logs.
 
-Real integration must remain isolated behind an explicit environment and owner gate.
+The adapter pins Admin GraphQL API version `2026-07` and performs only read operations: the allowlisted order, returnable fulfillments, product variants/inventory, and `returnCalculate`. It implements no provider mutation capability and does not call `returnProcess`. Shopify Admin does not provide a deadline through the fields used here, so `deadlineKnown=false` and the domain deadline is empty. The one free method, `Free QR drop-off (simulated demo)`, is an explicitly local demo policy value, not a Shopify-authored label or QR-generation call.
 
-The `shopify-live-proof` branch currently contains no Shopify adapter or external-effect code. Read-only discovery found a Trial shop with `partnerDevelopment = false`, so development-store Gate A stopped work before product-code changes. The proposed adapter boundary and exact resume condition are documented in [TEN_X_PLAN.md](TEN_X_PLAN.md), [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md), and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).
+The Shopify source is read-only but not simulated; the application execution mode is `simulated_only`. Approval, rejection, plan state, D1 mutations, and exactly-once apply remain local application behavior in either source mode. No real refund, inventory reservation, return, label, fulfillment change, or merchant communication is possible through this build.
+
+## Synthetic and Shopify development modes
+
+Synthetic mode remains the deterministic default and safe fallback. It supplies the same AAM-2048-shaped order, policy, plan, approval, audit, and simulated execution services used by the ordinary page and tests.
+
+Shopify development mode is the completed Levels 1–2 read path for the verified development store. It supplies the authoritative Shopify Admin GraphQL order, returnable-fulfillment eligibility, replacement availability, and read-only calculation data, then enters the same local plan/approval/execution boundary. The current Shopify calculation proof is the conditional AAM-2048 plan: jacket refund `$74.00`, shoes size-9 exchange at `$0.00` additional cost, coffee maker kept, and `$74.00` net refund. It creates no provider return or refund.
+
+The historical Trial-shop Gate A failure (`partnerDevelopment = false`) remains recorded in [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md), [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md). It is historical evidence for the earlier store and does not override the current allowlisted development store. Any future provider write design would require then-current official APIs, scopes, protected-data review, and a separate owner safety gate; it is not part of this implementation.
 
 ## Error model
 
@@ -305,6 +355,9 @@ External versions are strings such as `order-v1` and `plan-v1`; D1 stores positi
 - Atomic rollback
 - Audit sequence
 - Historical-to-current migration compatibility
+- Shopify source isolation and sanitized snapshot persistence
+- Shopify read-only order, returnability, variant, and calculation adapter
+- Provider mutation absence, including no `returnProcess` path
 
 ### Browser
 

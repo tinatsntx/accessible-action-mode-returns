@@ -2,7 +2,21 @@
 
 ## Current evidence status
 
-Synthetic proof and Shopify live proof are separate. The synthetic workflow is verified; Shopify proof remains at Level 0 because the connected Trial shop returned `partnerDevelopment = false`. Do not check any Shopify item by inference. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md). All public-release owner gates below remain unchecked.
+Synthetic execution proof and Shopify live proof are separate. The local synthetic workflow remains the only verified end-to-end execution path. On 2026-08-30, Shopify Levels 1–2 read-only proof passed against the owner-selected `AAM Returns Test` Dev store (`shop.plan.partnerDevelopment = true`) using fictional test order `AAM-2048`. Do not infer deployment, CI, public release, or Level 3–4 proof from this checklist. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md). All public-release owner gates below remain unchecked.
+
+## Verified Shopify evidence — 2026-08-30
+
+- [x] Dev-store safety gate passed for `AAM Returns Test` (`partnerDevelopment = true`)
+- [x] Fictional, test-only, paid, fulfilled order `AAM-2048` contains the three-item hero fixture
+- [x] Read-only `returnableFulfillments` and `returnCalculate` reads completed
+- [x] Jacket refund calculated as `$74.00`
+- [x] Stone shoes size-9 exchange calculated at `$0.00` difference
+- [x] Coffee maker keep outcome represented
+- [x] Exactly five vendor-neutral WebMCP tools remain; no approval/reject tool is exposed
+- [x] Shopify read source is separated from local simulated apply
+- [x] No live return, refund, label, fulfillment, exchange, or `returnProcess` operation occurred
+- [ ] Level 3 request/return mutation
+- [ ] Level 4 live processing, fulfillment, or financial operation
 
 ## Official timing
 

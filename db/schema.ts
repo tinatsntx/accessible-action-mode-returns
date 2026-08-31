@@ -230,3 +230,31 @@ export const demoEvents = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.eventKey] })],
 );
+
+export const commerceSourceSnapshots = sqliteTable(
+  'commerce_source_snapshots',
+  {
+    workspaceId: text('workspace_id').primaryKey(),
+    sourceMode: text('source_mode').notNull(),
+    sourceLabel: text('source_label').notNull(),
+    providerOrderId: text('provider_order_id').notNull(),
+    providerOrderName: text('provider_order_name').notNull(),
+    providerRevision: text('provider_revision').notNull(),
+    policyVersion: text('policy_version').notNull(),
+    orderJson: text('order_json').notNull(),
+    optionsJson: text('options_json').notNull(),
+    fixtureVerified: integer('fixture_verified').notNull(),
+    deadlineKnown: integer('deadline_known').notNull(),
+    syncedAt: text('synced_at').notNull(),
+  },
+  (table) => [
+    index('idx_commerce_source_snapshots_provider').on(
+      table.sourceMode,
+      table.providerOrderId,
+      table.providerRevision,
+    ),
+    check('commerce_source_snapshots_mode_check', sql`${table.sourceMode} in ('synthetic', 'shopify_development')`),
+    check('commerce_source_snapshots_fixture_check', sql`${table.fixtureVerified} in (0, 1)`),
+    check('commerce_source_snapshots_deadline_check', sql`${table.deadlineKnown} in (0, 1)`),
+  ],
+);

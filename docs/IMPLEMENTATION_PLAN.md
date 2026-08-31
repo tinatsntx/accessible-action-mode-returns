@@ -1,10 +1,10 @@
 # Implementation Plan
 
-## Status — August 28, 2026
+## Status — August 30, 2026
 
-The local synthetic vertical slice, complete product behavior, deterministic safety tests, and automated accessibility/browser checks are implemented. The next active gate is private Site deployment and in-app-browser proof. Shopify work, license selection, public visibility, video publication, and Devpost submission have not been authorized or started.
+The local synthetic vertical slice, source-aware product behavior, deterministic safety tests, and automated accessibility/browser checks are implemented. Shopify development-store Levels 1–2 are also complete for the allowlisted `aam-returns-test.myshopify.com` store and fictional `AAM-2048` order: the server-only client-credentials adapter reads the order, returnable fulfillments, replacement inventory, and read-only `returnCalculate` result. The adapter has no Shopify write path; staging, page approval, audit, and exactly-once apply remain local `simulated_only` behavior.
 
-This document retains the planned schedule below for delivery context; current executable evidence is recorded in `docs/VERIFICATION.md`.
+The next active gate is private Site deployment and in-app-browser proof. CI, public visibility, license selection, video publication, Devpost submission, and any provider write integration are not claimed complete. This document retains the planned schedule below for delivery context; current executable evidence is recorded in `docs/VERIFICATION.md` and the current Shopify evidence in `docs/TEN_X_VERIFICATION.md`.
 
 ## Deadline
 
@@ -63,6 +63,7 @@ Synthetic authenticated order
 - Replace recovery plan with resolution plan.
 - Preserve workspace isolation, approval, versions, idempotency, and audit.
 - Register all five tools.
+- Keep synthetic mode as the default fallback and place provider reads behind a source adapter.
 - Deploy a private live Site.
 - Verify in ChatGPT's in-app browser.
 - Record one rough proof clip.
@@ -98,19 +99,23 @@ If this vertical slice is not working reliably by the end of the first full impl
 - Accessibility statement that avoids overclaiming.
 - Automated accessibility checks plus documented manual checks.
 
-## Phase 4 — Real-world path
+## Phase 4 — Shopify development-store read path
 
-After the synthetic vertical slice is stable:
+The safe, completed integration boundary is read-only Levels 1–2 proof:
 
-1. Create or verify a Shopify Partner development store.
-2. Confirm new customer accounts and test order access.
-3. Investigate Customer Account API return eligibility and return request.
-4. Add a read-only development-store order path first.
-5. Add a test return request only if official scopes, protected-customer-data requirements, and owner authorization are satisfied.
-6. Do not let this integration block the challenge submission.
-7. Keep the public demo fictional and trademark-safe unless permission is clear.
+1. Verify the Partner development-store gate and use only `aam-returns-test.myshopify.com`.
+2. Use the fictional, tagged `AAM-2048` order (`gid://shopify/Order/6127714500659`) and reject any other store, order, SKU, currency, price, quantity, or fulfillment shape.
+3. Authenticate only on the server with `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`; exchange a temporary Admin token in memory and never expose or persist credentials.
+4. Pin Admin GraphQL `2026-07` and read the order, returnable fulfillments, replacement variant/inventory, and `returnCalculate` only.
+5. Normalize reads into source-specific, sanitized D1 snapshots keyed to the authenticated source workspace. Preserve synthetic mode as the default fallback.
+6. Keep Shopify's unknown deadline explicit and label the local free method `Free QR drop-off (simulated demo)`; neither is represented as Shopify-authored policy.
+7. Route the result through the same five-tool, page-approval, local `simulated_only` apply workflow. Never call `returnProcess` or any provider mutation.
 
-## Daily schedule
+The earlier Trial-shop `partnerDevelopment = false` result is retained as historical evidence. A future provider write design would require then-current official APIs, scopes, protected-customer-data review, and a separate owner safety gate; it is not part of this implementation and must not block the synthetic demo.
+
+## Daily schedule (historical plan)
+
+The dated schedule below is retained as project history. The current status and Phase 4 section above supersede any earlier statement that Shopify work was pending.
 
 ### August 27 — Project creation
 
@@ -190,13 +195,14 @@ After the synthetic vertical slice is stable:
 Cut in this order:
 
 1. Decorative animation.
-2. Shopify write integration.
-3. Shopify read integration.
-4. Multiple orders.
-5. Merchant settings.
-6. Extra return methods.
-7. Extra stale-state demos in the video.
-8. Analytics.
+2. Shopify provider write integration (already outside this implementation).
+3. Multiple orders.
+4. Merchant settings.
+5. Extra return methods.
+6. Extra stale-state demos in the video.
+7. Analytics.
+
+The allowlisted Shopify read-only path is retained as Levels 1–2 evidence; it is not a provider write integration.
 
 Never cut:
 

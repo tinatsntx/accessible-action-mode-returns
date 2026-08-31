@@ -77,7 +77,7 @@ describe('D1 returns workflow integration', () => {
 
     for (const workspace of [alphaWorkspace, betaWorkspace]) {
       expect(workspace).toMatchObject({
-        store: { id: 'morrow-and-pine', dataMode: 'synthetic_only' },
+        store: { id: 'morrow-and-pine', dataMode: 'synthetic' },
         order: {
           orderId: SYNTHETIC_ORDER_ID,
           orderVersion: 'order-v1',

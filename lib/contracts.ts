@@ -5,6 +5,14 @@ export type ReturnMethodPreference = 'free_dropoff' | 'mail' | 'any_free_method'
 export type PlanStatus = 'staged' | 'approved' | 'rejected' | 'applied' | 'expired' | 'stale';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 export type ItemReturnStatus = 'none' | 'refund_pending' | 'exchange_reserved';
+export type CommerceSourceMode = 'synthetic' | 'shopify_development';
+
+export type CommerceSourceIndicator = {
+  mode: CommerceSourceMode;
+  label: 'Synthetic merchant' | 'Shopify development store';
+  authoritativeRead: 'synthetic_policy' | 'shopify_admin_graphql';
+  executionMode: 'simulated_only';
+};
 
 export type Principal = {
   id: string;
@@ -40,6 +48,7 @@ export type Order = {
   items: OrderItem[];
   existingReturns: ExistingReturn[];
   generatedAt: string;
+  source: CommerceSourceIndicator;
   readOnly: true;
 };
 
@@ -83,6 +92,7 @@ export type ReturnExchangeOptions = {
   dropOffOptions: DropOffOption[];
   policyVersion: string;
   generatedAt: string;
+  source: CommerceSourceIndicator;
   readOnly: true;
 };
 
@@ -158,6 +168,8 @@ export type AppliedResolution = {
   dropOffMethod: string | null;
   qrCodeReference: string | null;
   auditEventIds: string[];
+  sourceMode: CommerceSourceMode;
+  executionMode: 'simulated_only';
   simulatedOnly: true;
 };
 
@@ -176,10 +188,11 @@ export type AuditEvent = {
 
 export type WorkspaceSnapshot = {
   store: {
-    id: 'morrow-and-pine';
-    name: 'Morrow & Pine';
-    dataMode: 'synthetic_only';
+    id: string;
+    name: string;
+    dataMode: CommerceSourceMode;
   };
+  source: CommerceSourceIndicator;
   viewer: {
     actorId: string;
     displayName: string;

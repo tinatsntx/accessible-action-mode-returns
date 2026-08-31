@@ -2,11 +2,13 @@
 
 ## Product summary
 
-Accessible Action Mode — Returns & Exchanges is a customer-account web experience that lets a shopper use a compatible browser agent to understand and prepare a complex return or exchange through structured page-provided WebMCP tools. The merchant website remains authoritative, and the shopper approves the exact plan on the ordinary page.
+Accessible Action Mode — Returns & Exchanges is a customer-account web experience that lets a shopper use a compatible browser agent to understand and prepare a complex return or exchange through structured, page-provided WebMCP tools. The active commerce source remains authoritative for reads, and the shopper approves the exact plan on the ordinary page. The implementation supports a deterministic synthetic source by default and an explicitly selected, server-only Shopify development-store read source; execution remains local and simulated in both modes.
 
 ## Current implementation status
 
-The verified implementation is the authenticated synthetic flow with simulated effects. A Shopify-backed development-store mode is planned, but it is not implemented or claimed: read-only discovery found `shop.plan.partnerDevelopment = false`, so the required safety gate stopped fixture creation, adapter work, and deployment. See [TEN_X_PLAN.md](TEN_X_PLAN.md) and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).
+As of August 30, 2026, the authenticated synthetic flow and the Shopify development-store Levels 1–2 read path are implemented. The Shopify path is restricted to `aam-returns-test.myshopify.com` and the fictional `AAM-2048` order (`gid://shopify/Order/6127714500659`), uses the pinned Shopify Admin GraphQL `2026-07` API and server-only client-credentials settings, and reads the order, returnable fulfillments, replacement inventory, and `returnCalculate` result. It has no provider write path and never calls `returnProcess`. The ordinary application repository owns staging, page approval, and local simulated exactly-once apply; no Shopify refund, inventory reservation, label purchase, fulfillment change, or merchant contact occurs.
+
+The Shopify source does not expose a merchant return deadline through the fields used by this build. The UI therefore marks the deadline as unknown and labels its free QR option `Free QR drop-off (simulated demo)` rather than presenting either as Shopify-authored policy. Synthetic mode remains the safe default and fallback. Private Site deployment, CI, public release, and submission materials are separate gates and are not claimed complete here. The earlier Trial-shop Gate A failure is retained as historical evidence in [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md); it does not describe the current development store.
 
 ## Target user
 
@@ -107,6 +109,18 @@ Secondary:
 - Stale-state rejection.
 - Clear structured errors.
 
+### Commerce-source boundary
+
+- Synthetic mode is the default when no source is explicitly selected.
+- Shopify development mode is server-only and accepts only the verified store and `AAM-2048` fixture.
+- Shopify Admin GraphQL is read-only for this build. Its access token is exchanged and retained only in server memory; credentials are never sent to the browser or stored in D1.
+- Shopify order and options reads are persisted as source-specific, sanitized D1 snapshots for workspace isolation and optimistic-concurrency checks.
+- `apply_approved_resolution` is always `simulated_only`, including in Shopify development mode.
+
+### WebMCP surface
+
+The page exposes exactly five vendor-neutral tools: `get_order`, `get_return_exchange_options`, `stage_resolution_plan`, `get_resolution_plan`, and `apply_approved_resolution`. There is no approval or rejection tool. Approval and rejection are ordinary-page actions, and a staged plan cannot be applied until the page records approval of that exact plan.
+
 ### Shared state
 
 - Agent tool calls update the ordinary page.
@@ -140,6 +154,8 @@ Secondary:
 - No real external side effects.
 - Public deployment available throughout judging.
 - Public repository contains all required source and setup instructions.
+
+The last two items are submission requirements, not current deployment or publication evidence.
 
 ## Out of scope
 

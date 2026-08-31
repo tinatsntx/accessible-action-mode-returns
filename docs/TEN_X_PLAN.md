@@ -1,6 +1,12 @@
 # Shopify 10x credibility plan
 
-Status: **blocked at the development-store safety gate** on 2026-08-28.
+Status: **Levels 1–2 achieved against the verified development store** on 2026-08-30. Levels 3–4 remain not attempted.
+
+The current evidence is the AAM Returns Test store (`aam-returns-test.myshopify.com`), Basic plan, with `shop.plan.partnerDevelopment = true`. Its fictional `AAM-2048` order is test-only, paid, fulfilled, and contains exactly three items. Read-only `returnableFulfillments` and `returnCalculate` produced the jacket `$74.00` refund, size-9 shoe exchange at `$0.00`, and coffee-maker keep result. No live return, refund, label, or fulfillment mutation occurred, and `returnProcess` was never used.
+
+The private dual-source implementation is complete and locally verified on `shopify-live-proof`. The CLI helper app has read-only scopes only; client-credential runtime authorization is a separate path from connector authorization. Private Site deployment remains pending in this record.
+
+## Historical safety-gate record — 2026-08-28
 
 The verified synthetic workflow remains the submission-safe product. The connected Shopify shop reports plan `Trial` and `shop.plan.partnerDevelopment = false`, so it is not an unambiguously safe development store. No fixture, adapter, Shopify write, deployment, or public-release action was performed.
 
@@ -34,9 +40,9 @@ No approval, rejection, reset, Shopify-specific, payment, refund, fulfillment, o
 - Working branch: `shopify-live-proof`.
 - Existing private Site remains unchanged until a Shopify branch independently passes its gates.
 
-## Planned boundary
+## Implemented boundary
 
-After a verified development store is connected, the smallest intended boundary is:
+With the verified development store connected, the implemented boundary is:
 
 ```ts
 interface CommerceSource {
@@ -50,7 +56,7 @@ interface CommerceSource {
 }
 ```
 
-Two explicit modes are planned:
+Two explicit modes are represented in the implementation:
 
 - `synthetic`: default and judge-safe.
 - `shopify_development`: private configuration only, allowed only after the runtime re-verifies a development-store identity.
@@ -103,7 +109,7 @@ No adapter tests were added while Gate A was closed. When work resumes, the mini
 - one provider call for concurrent/repeated apply, plus query-before-retry reconciliation for ambiguous responses;
 - an unreconciled timeout producing `remote_state_unknown` without a local success claim.
 
-## Proof levels
+## Historical proof levels — 2026-08-28
 
 | Level | Evidence | Current state |
 | --- | --- | --- |
@@ -113,4 +119,16 @@ No adapter tests were added while Gate A was closed. When work resumes, the mini
 | 3 | Customer-account requested return | Blocked |
 | 4 | Unprocessed test exchange record | Blocked |
 
-Discovery and the blocker are recorded in [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md), and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).
+Current and historical discovery, fixture, and verification evidence are recorded in [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md), and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).
+
+## Current proof levels — 2026-08-30
+
+| Level | Evidence | Current state |
+| --- | --- | --- |
+| 0 | Existing synthetic workflow | Verified |
+| 1 | Real development-store order read | Achieved |
+| 2 | Real eligibility, quote, and replacement inventory | Achieved |
+| 3 | Customer-account requested return | Not attempted |
+| 4 | Unprocessed test exchange record | Not attempted |
+
+The current evidence is recorded alongside the historical safety stop in [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md), and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).

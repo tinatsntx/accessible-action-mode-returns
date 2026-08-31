@@ -1,8 +1,32 @@
 # Shopify MCP discovery
 
-Discovery date: 2026-08-28 (CDT)
+Historical discovery date: 2026-08-28 (CDT)
+Current discovery date: 2026-08-30 (CDT)
 
-## Safety result
+## Current discovery — 2026-08-30
+
+The connector is authorized to **AAM Returns Test** at `aam-returns-test.myshopify.com`. The live store safety query returned a Basic plan with `shop.plan.partnerDevelopment: true`, so the development-store gate passed.
+
+Validated query shape:
+
+```graphql
+query VerifyDevelopmentStore {
+  shop {
+    name
+    myshopifyDomain
+    plan {
+      partnerDevelopment
+      publicDisplayName
+    }
+  }
+}
+```
+
+The verified fictional fixture is order `AAM-2048`, marked `test:true`, paid, and fulfilled, with exactly three fictional items. Read-only `returnableFulfillments` plus `returnCalculate` established the jacket `$74.00` refund, size-9 shoe exchange at `$0.00`, and coffee-maker keep outcome. Levels 1–2 are achieved. Levels 3–4 were not attempted; `returnProcess` was never used.
+
+The CLI helper app has read-only scopes only. Its client-credential runtime path is separate from the connector authorization and is not treated as deployed runtime authorization. No live return, refund, label, or fulfillment mutation occurred.
+
+## Historical safety result — 2026-08-28
 
 The connected shop is an empty Shopify Trial shop, safely identified here only as `7a…dz.myshopify.com`.
 
@@ -28,7 +52,7 @@ The connector reported this merchant-facing notice:
 
 No shop email, customer identity, address, payment data, token, or secret is recorded here.
 
-## Minimum live inspection
+## Historical minimum live inspection — 2026-08-28
 
 Validated, read-only Admin GraphQL queries established:
 
@@ -40,7 +64,7 @@ Validated, read-only Admin GraphQL queries established:
 
 No individual order or customer record was read.
 
-## Current app scopes
+## Historical connector app scopes — 2026-08-28
 
 The installed connector exposed the following granted Admin scopes. Their presence describes connector capability; it does not prove protected-customer-data approval, Customer Account API configuration, runtime authorization, or permission to write to this non-development Trial shop.
 
@@ -128,6 +152,8 @@ Official Shopify documentation showed `2026-07` as the current latest Admin and 
 
 Sources: [Customer Account API](https://shopify.dev/docs/api/customer/latest), [self-serve returns](https://shopify.dev/docs/apps/build/orders-fulfillment/returns-apps/build-self-serve-returns), [return management](https://shopify.dev/docs/apps/build/orders-fulfillment/returns-apps/build-return-management), [exchanges](https://shopify.dev/docs/apps/build/orders-fulfillment/returns-apps/manage-exchanges), and [return processing](https://shopify.dev/docs/apps/build/orders-fulfillment/returns-apps/migrate-to-return-processing).
 
-## Resume condition
+## Historical resume condition — superseded 2026-08-30
 
 Create or switch to a Shopify Dev store, reconnect/re-authorize the connector, and repeat the read-only query. No fixture write may begin unless `shop.plan.partnerDevelopment === true` is observed live.
+
+The superseding current result is recorded above: the connector now targets the verified AAM Returns Test development store and Levels 1–2 evidence is available. This document retains the original Trial-store safety stop as historical evidence.

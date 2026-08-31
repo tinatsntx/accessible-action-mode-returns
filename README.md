@@ -2,7 +2,7 @@
 
 **Say what you need. Review one clear plan. Approve when ready.**
 
-Accessible Action Mode is a synthetic, authenticated returns-and-exchanges demo for the OpenAI WebMCP Challenge. The agent can understand a conditional multi-item request, but the merchant page remains authoritative about policy, inventory, fees, versions, approval, and execution.
+Accessible Action Mode is an authenticated returns-and-exchanges demo for the OpenAI WebMCP Challenge. It defaults to deterministic synthetic data and also supports a private, read-only Shopify development-store source. The agent can understand a conditional multi-item request, but the merchant page remains authoritative about policy, inventory, fees, versions, approval, and simulated execution.
 
 ## Working proof
 
@@ -16,11 +16,17 @@ The deterministic order `AAM-2048` contains a blue field jacket, running shoes, 
 
 The normal interface remains usable when WebMCP is unavailable.
 
-## Shopify proof status
+## Shopify proof status — 2026-08-30
 
-Read-only Shopify MCP discovery found an empty Trial shop with `shop.plan.partnerDevelopment = false`. That fails the required development-store safety gate. No Shopify write, test fixture, adapter, runtime credential, product-code change, or Site deployment was performed. The verified product remains the synthetic authenticated workflow described above.
+The connector is now authorized to **AAM Returns Test** (`aam-returns-test.myshopify.com`), a Basic Shopify development store with `shop.plan.partnerDevelopment = true`. The fictional `AAM-2048` order is `test:true`, paid, fulfilled, and contains exactly three fictional items. Read-only `returnableFulfillments` and `returnCalculate` evidence produced the jacket `$74.00` refund, the size-9 shoe exchange at `$0.00`, and the coffee-maker keep outcome. This reaches Shopify Levels 1–2.
 
-See the [10x plan](docs/TEN_X_PLAN.md), [MCP discovery](docs/SHOPIFY_MCP_DISCOVERY.md), [blocked fixture record](docs/SHOPIFY_TEST_FIXTURE.md), and [10x verification](docs/TEN_X_VERIFICATION.md).
+Levels 3–4 were not attempted, and `returnProcess` was never used. No live return, refund, label, or fulfillment mutation occurred. The private dual-source implementation is complete and verified locally on `shopify-live-proof`; private Site deployment remains a separate gate. The CLI helper app has read-only scopes only, and client-credential runtime authorization remains separate from connector authorization.
+
+See the [10x plan](docs/TEN_X_PLAN.md), [current and historical MCP discovery](docs/SHOPIFY_MCP_DISCOVERY.md), [fixture record](docs/SHOPIFY_TEST_FIXTURE.md), and [10x verification](docs/TEN_X_VERIFICATION.md).
+
+## Historical Shopify gate — 2026-08-28
+
+Read-only Shopify MCP discovery found an empty Trial shop with `shop.plan.partnerDevelopment = false`. That failed the required development-store safety gate, so no Shopify write, test fixture, adapter, runtime credential, product-code change, or Site deployment was performed during that historical pass. The later Dev-store proof above supersedes that store state without changing the no-write boundary.
 
 ## WebMCP tools
 
@@ -57,14 +63,14 @@ npm run build
 
 Vitest covers authentication, request validation, deterministic policy, the five tool contracts, the complete historical-to-current D1 migration chain, workspace isolation, approval, stale and expiry guards, atomic exactly-once apply, reset, audit ordering, and indexes. Playwright invokes the actual registered execute closures and also checks the ordinary keyboard/reflow/reduced-motion/axe path.
 
-Current synthetic proof and environment details are recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). The separate Shopify discovery and blocker evidence is in [docs/TEN_X_VERIFICATION.md](docs/TEN_X_VERIFICATION.md); it is not Shopify integration proof.
+Current synthetic proof and environment details are recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). Current Shopify development-store evidence, the 87-test combined suite, and the retained historical gate record are in [docs/TEN_X_VERIFICATION.md](docs/TEN_X_VERIFICATION.md). Private deployment evidence is added only after a deployed smoke passes.
 
 ## Architecture and boundaries
 
 - Vinext/React, TypeScript, D1/Drizzle, Vitest, Playwright, and `document.modelContext.registerTool(...)`.
 - One server-derived synthetic workspace per authenticated principal; resource IDs never select another principal's workspace.
 - Integer-minor-unit money, captured order/item/policy/plan versions, expiring plans, ordinary-page approval attribution, atomic D1 apply, idempotency ledger, and ordered audit events.
-- Synthetic storefront only. No real shopper, payment, address, Shopify, refund, exchange-fulfillment, label-purchase, or merchant mutation.
+- Synthetic storefront remains the default judge-safe mode. Private Shopify development reads are now evidenced separately; no real shopper, payment, address, return, refund, fulfillment, label purchase, or production merchant mutation is part of this proof.
 - WebMCP augments normal web accessibility; it does not replace it.
 - The original Intake Rescue repository and local checkout remain untouched. Immutable migrations `0000`–`0003` remain for safe upgrade compatibility; a fresh database therefore contains empty legacy tables, but the returns runtime reads and writes only the `0004` domain and seeds no healthcare data.
 

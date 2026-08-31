@@ -1,6 +1,12 @@
 # Shopify Product Path
 
-## Current gate status
+## Current gate status — 2026-08-30
+
+**Gate A and Gate B passed for the verified development store.** The connector targets AAM Returns Test (`aam-returns-test.myshopify.com`), a Basic store with `shop.plan.partnerDevelopment = true`. Fictional order `AAM-2048` is test-only, paid, fulfilled, and has exactly three items. Read-only `returnableFulfillments` and `returnCalculate` established the jacket `$74.00` refund, size-9 shoe exchange at `$0.00`, and coffee-maker keep result. Shopify Levels 1–2 are achieved.
+
+Levels 3–4 were not attempted. `returnProcess` was never used, and no live return, refund, label, or fulfillment mutation occurred. The private dual-source implementation is complete and locally verified; the CLI helper app has read-only scopes only, and client-credential runtime authorization remains separate from connector authorization. Private deployment remains a separate gate.
+
+## Historical gate status — 2026-08-28
 
 **Gate A is blocked.** The connected shop reports plan `Trial` and `shop.plan.partnerDevelopment = false`. It is not an unambiguously safe development/test store. No Shopify write, live fixture, runtime integration, or Shopify-backed proof exists. The synthetic workflow remains the only verified path.
 
@@ -58,7 +64,7 @@ After the synthetic flow works:
 8. Add a request-only mutation only after its separate gate is met.
 9. Do not call `returnProcess` or perform refunds, payments, fulfillment release, inventory allocation, labels, or carrier operations.
 
-See [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md) and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md) for the live blocker record.
+See [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md) and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md) for current evidence and the retained historical blocker record.
 
 ## Product architecture after the hackathon
 

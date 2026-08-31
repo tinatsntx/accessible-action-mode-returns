@@ -36,6 +36,13 @@
       "when": 1787926796510,
       "tag": "0004_accessible_action_mode_returns",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1788140278533,
+      "tag": "0005_brave_sprite",
+      "breakpoints": true
     }
   ]
 }

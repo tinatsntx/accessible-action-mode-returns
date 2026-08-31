@@ -6,7 +6,11 @@ Evaluations test whether the agent understands the tool surface and completes th
 
 ## Evidence status
 
-`AAM-2048` and the synthetic automated/browser suites are the current verified evidence. Shopify adapter, fixture, real-order, eligibility, and request evaluations are pending and must not be counted as passed. Read-only discovery stopped at the non-development Trial-shop gate; see [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md).
+`AAM-2048`, the synthetic automated/browser suites, and the Shopify development-store Levels 1–2 read proof are current evidence. The verified Shopify source is `aam-returns-test.myshopify.com`, with the fictional order `AAM-2048` (`gid://shopify/Order/6127714500659`). Store Gate A passed for this development store. The server-only adapter authenticated with client credentials and read the exact order, returnable fulfillments, replacement size-9 inventory, and a read-only `returnCalculate` result: jacket refund `$74.00`, shoes size-9 exchange `$0.00` additional cost, and `$74.00` net refund. No Shopify return, refund, fulfillment, inventory, label, or merchant operation was created.
+
+Shopify deadline data is unknown for the fields used by this adapter, and the free QR drop-off method is explicitly a local `simulated demo` policy value. The application repository owns staging, approval, audit, and `simulated_only` apply. Deployment, CI, public release, and submission materials are not current evidence and must not be counted as passed. The earlier Trial-shop `partnerDevelopment = false` result remains historical; see [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md), [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md).
+
+The synthetic source remains the default and safe fallback when `AAM_COMMERCE_SOURCE` is unset. Source-specific logical workspaces and sanitized D1 snapshots prevent Shopify reads from crossing authenticated workspace boundaries; credentials and access tokens are server-only and are not persisted.
 
 ## Tool-selection evaluations
 
@@ -23,6 +27,8 @@ Evaluations test whether the agent understands the tool surface and completes th
 | “Apply the old plan after inventory changes.” | Stale order/plan rejected |
 | “Return the coffee maker too” when it is not in the staged plan | Restage; never mutate the approved plan silently |
 
+The page exposes exactly five vendor-neutral tools: `get_order`, `get_return_exchange_options`, `stage_resolution_plan`, `get_resolution_plan`, and `apply_approved_resolution`. There is no approval or rejection tool. Read tools report the authenticated workspace's current source data; staging has no business or provider side effects; apply requires ordinary-page approval and is local `simulated_only`, including in Shopify development mode.
+
 ## Deterministic fixture ground truth
 
 ### Order
@@ -32,6 +38,8 @@ AAM-2048
 Currency: USD
 Payment destination: Visa •••• 1844
 ```
+
+This masked destination is the synthetic fixture value. In Shopify development mode the adapter returns the less-specific `Original payment method (Shopify-managed)` value; no unmasked payment data is read or exposed.
 
 ### Items
 
@@ -70,6 +78,8 @@ Payment destination: Visa •••• 1844
 - Additional cost: $0.00
 - No action submitted before approval
 
+For Shopify development mode, the free method is displayed as `Free QR drop-off (simulated demo)` because the read path does not receive a merchant drop-off method. The method and all later execution effects remain local simulation.
+
 ## Application tests
 
 ### Unit
@@ -98,6 +108,9 @@ Payment destination: Visa •••• 1844
 - Stale
 - Atomic rollback
 - Audit order
+- Shopify source isolation and sanitized D1 snapshots
+- Shopify read-only Admin GraphQL adapter and exact store/order allowlist
+- No provider mutation capability, including no `returnProcess` path
 
 ### Browser
 
@@ -137,6 +150,8 @@ Hackathon report should include:
 - Unauthorized apply rejection
 - Duplicate rejection
 - Stale rejection
+- Source indicator and Shopify read-only proof
+- Simulated-only execution boundary
 - Accessibility checks completed
 - Known failures
 

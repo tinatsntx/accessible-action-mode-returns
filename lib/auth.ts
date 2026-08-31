@@ -32,8 +32,10 @@ export function getPrincipal(request: Request): Principal {
   const candidate = platformId || localId || (allowLocalIdentity ? 'local-demo-shopper' : null);
   const id = candidate?.trim() ?? null;
   const reservedPlatformIdentity = Boolean(platformId && /^(?:default|localhost|local(?:-|$))/i.test(id ?? ''));
+  const reservedInternalIdentity = /^(?:synthetic|shopify_development):/i.test(id ?? '');
 
-  if (!id || id !== candidate || id.length > 200 || /[\u0000-\u001f\u007f]/.test(id) || reservedPlatformIdentity) {
+  if (!id || id !== candidate || id.length > 200 || /[\u0000-\u001f\u007f]/.test(id)
+    || reservedPlatformIdentity || reservedInternalIdentity) {
     throw new AuthenticationError();
   }
 

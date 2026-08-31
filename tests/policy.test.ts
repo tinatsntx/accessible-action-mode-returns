@@ -7,6 +7,7 @@ import {
   moneyString,
   parseMoney,
   POLICY_VERSION,
+  SYNTHETIC_SOURCE,
   SYNTHETIC_ORDER_ID,
 } from '../lib/policy';
 
@@ -58,6 +59,7 @@ function order(overrides: Partial<Order> = {}): Order {
     generatedAt: now.toISOString(),
     readOnly: true,
     ...overrides,
+    source: overrides.source ?? SYNTHETIC_SOURCE,
   };
 }
 
