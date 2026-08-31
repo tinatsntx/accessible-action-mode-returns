@@ -2,12 +2,33 @@ import { sites } from '@openai/sites-vite-plugin';
 import tailwindcss from '@tailwindcss/postcss';
 import vinext from 'vinext';
 import { defineConfig } from 'vite';
-import hostingConfig from './.openai/hosting.json' with { type: 'json' };
+import { readFileSync } from 'node:fs';
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   '00000000-0000-4000-8000-000000000000';
 
-const { d1, r2 } = hostingConfig;
+type HostingConfig = {
+  d1?: string;
+  r2?: string;
+};
+
+function loadHostingConfig(): HostingConfig | undefined {
+  try {
+    return JSON.parse(
+      readFileSync(new URL('./.openai/hosting.json', import.meta.url), 'utf8'),
+    ) as HostingConfig;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      // Public snapshots intentionally omit private Sites metadata. Cloudflare
+      // still receives a valid config below, with no local bindings attached.
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+const hostingConfig = loadHostingConfig();
+const { d1, r2 } = hostingConfig ?? {};
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === 'seatbelt';
@@ -52,7 +73,10 @@ export default defineConfig(async () => {
       : undefined,
     plugins: [
       vinext(),
-      sites(),
+      // The Sites plugin copies private deployment metadata and therefore
+      // requires `.openai/hosting.json`. Omit it from clean public clones;
+      // local/Sites builds retain the existing plugin behavior when present.
+      ...(hostingConfig ? [sites()] : []),
       cloudflare({
         viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
         config: localBindingConfig,

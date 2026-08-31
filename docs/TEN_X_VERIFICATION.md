@@ -1,6 +1,6 @@
 # Shopify 10x verification record
 
-## Current continuation record — 2026-08-30 (CDT)
+## Current continuation record — 2026-08-31 (CDT)
 
 This is the authoritative status for the Shopify conversion on the `shopify-live-proof` branch. The 2026-08-28 Trial-store safety stop is retained below as historical evidence; it is superseded for this continuation by the re-authorized Dev store and the checks recorded here.
 
@@ -8,7 +8,7 @@ This is the authoritative status for the Shopify conversion on the `shopify-live
 
 Shopify Gate A passed against the `AAM Returns Test` Dev store. The connected store is a Shopify Partner Development store (`partnerDevelopment: true`), on Basic, using USD. The product and order fixture is synthetic and test-only. The highest provider proof achieved is **Level 2 — read-only Shopify order/returnability/calculation proof**. Apply remains a local, simulated D1 workflow; no Shopify mutation was attempted.
 
-Private Site version 5 was saved from and deployed at exact source commit `e7f302895aefc082de3440ac72082d978342956e`. The owner-only page returned HTTP 200, environment revision 1 was attached to the deployment, and the production D1 binding contains the complete 19-table schema including `commerce_source_snapshots`. An owner-authenticated browser load exposed exactly the five expected WebMCP tools; the final complete release journey and clean-session judge smoke remain pending. Identity-less API probes were correctly rejected with `UNAUTHORIZED`.
+Private Site version 6 was saved from and deployed at exact source commit `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457`. The owner-only page returned HTTP 200, environment revision 1 was attached to the deployment, and the production D1 binding contains the complete 19-table schema including `commerce_source_snapshots`. A complete owner-authenticated in-app-browser journey passed against `AAM-2048`: the page exposed exactly five live WebMCP descriptors; read Shopify-authoritative order/options; staged the hero plan; rejected apply before ordinary-page approval; read back approval; applied exactly once in `simulated_only` mode; rejected a duplicate with no second effect; and produced no console errors. This is private owner-session evidence; a clean-session judge smoke remains pending. Identity-less API probes were correctly rejected with `UNAUTHORIZED`.
 
 This record must not be read as evidence of a public release, real refund, real exchange, label purchase, fulfillment operation, or production Shopify write.
 
@@ -52,6 +52,7 @@ The target order contains exactly the three fictional fixture items. No real cus
 | Shopify repository tests | Passed: 8; focused local HTTP repository workflow completed |
 | Combined unit/integration count | Passed: 87 of 87 across 8 files |
 | Playwright E2E | Passed: 2 of 2 |
+| GitHub Actions | Passed: run `33401292677` at exact SHA `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457` — install, typecheck, lint, 87 Vitest tests, 2 Playwright tests, and build |
 | `npm run typecheck` | Passed |
 | `npm run lint` | Passed |
 | `npm run build` | Passed |
@@ -64,8 +65,8 @@ The target order contains exactly the three fictional fixture items. No real cus
 | Item | Verified value |
 | --- | --- |
 | Source branch | `shopify-live-proof` |
-| Deployed commit | `e7f302895aefc082de3440ac72082d978342956e` |
-| Site version | 5 |
+| Deployed commit | `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457` |
+| Site version | 6 |
 | Deployment | Succeeded, environment revision 1 |
 | URL | <https://accessible-action-mode-returns.tinatsntx.chatgpt.site/> |
 | Access | Custom owner-only; one owner, no groups, editors, or external visitors |
@@ -74,10 +75,11 @@ The target order contains exactly the three fictional fixture items. No real cus
 | Production page health | HTTP 200 with expected Accessible Action Mode title |
 | Production D1 | `DB` binding, 19 tables, `commerce_source_snapshots` present |
 | Auth boundary | Identity-less Site dispatch cannot create or read a shopper workspace; returns `UNAUTHORIZED` |
+| Owner-authenticated live journey | Passed for `AAM-2048`; exactly five tools; Shopify-authoritative reads; exact staged plan; page-only approval; one `simulated_only` apply; duplicate rejected; no console errors |
 
 ### Pending gates
 
-- Complete owner-authenticated five-tool journey against the release deployment, including confirmation that Shopify reads remain authoritative and apply remains simulated-only, followed by a clean-session judge smoke after access is approved.
+- Run a clean-session judge smoke after public Site access is explicitly approved. The completed owner-session journey does not count as public-access evidence.
 - Levels 3–4 (Shopify mutation or external fulfillment/refund proof) are intentionally not attempted.
 - Public repository/license/access, public Site exposure, video, and Devpost submission remain owner-gated and unclaimed.
 

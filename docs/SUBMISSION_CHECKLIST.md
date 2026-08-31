@@ -2,7 +2,7 @@
 
 ## Current evidence status
 
-Synthetic execution proof and Shopify live proof are separate. The synthetic workflow remains the only verified end-to-end execution path. On 2026-08-30, Shopify Levels 1–2 read-only proof passed against the owner-selected `AAM Returns Test` Dev store (`shop.plan.partnerDevelopment = true`) using fictional test order `AAM-2048`, and the dual-source build was deployed to the owner-only private Site. On 2026-08-31, the release candidate passed 87 of 87 Vitest tests and 2 of 2 Playwright tests plus typecheck, lint, build, diff, and production-only dependency checks. A corrected narrated 2:48 video is saved as private YouTube draft `SdPH6nQEkvc` with its custom thumbnail, English captions, audience setting, and platform checks complete. Five corrected synthetic screenshots, a paste-ready Devpost draft, and a CI workflow are prepared. Do not infer a public release, completed remote CI run, public YouTube publication, final Devpost submission, or Shopify Level 3–4 proof from this checklist. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md).
+Synthetic execution proof and Shopify live proof are separate. The synthetic workflow remains the only verified end-to-end execution path. On 2026-08-30, Shopify Levels 1–2 read-only proof passed against the owner-selected `AAM Returns Test` Dev store (`shop.plan.partnerDevelopment = true`) using fictional test order `AAM-2048`, and the dual-source build was deployed to the owner-only private Site. On 2026-08-31, private Site version 6 at exact source SHA `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457` passed a complete owner-authenticated in-app-browser journey for `AAM-2048`: the page exposed exactly five live WebMCP descriptors; read Shopify-authoritative order/options; staged the exact hero plan; rejected apply before ordinary-page approval; applied once in `simulated_only` mode after approval; rejected a duplicate with no second effect; and produced no console errors. GitHub Actions run `33401292677` also passed install, typecheck, lint, 87 Vitest tests, 2 Playwright tests, and build at that exact SHA. A corrected narrated 2:48 video is saved as private YouTube draft `SdPH6nQEkvc` with its custom thumbnail, English captions, audience setting, and platform checks complete. Five corrected synthetic screenshots and a paste-ready Devpost draft are prepared. Do not infer public access, a clean-session judge smoke, public YouTube publication, final Devpost submission, or Shopify Level 3–4 proof from this checklist. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md).
 
 ## Verified Shopify evidence — 2026-08-30
 
@@ -68,7 +68,8 @@ The current release tree passed a local secret and sensitive-file scan. Keep the
 - [ ] Stable synthetic seed
 - [ ] Reset works
 - [ ] Unsupported-WebMCP explanation
-- [ ] Release version recorded
+- [x] Release version recorded: private Site version 6 at `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457`
+- [x] Owner-authenticated in-app-browser journey: `AAM-2048`, exactly five live descriptors, page-only approval, one simulated apply, duplicate rejection, no console errors
 - [ ] Must remain available through judging
 
 ## Video

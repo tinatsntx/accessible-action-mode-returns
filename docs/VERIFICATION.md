@@ -34,7 +34,7 @@ At this baseline, the release was a private, synthetic returns-and-exchanges dem
 | `git diff --check` | Passed |
 | Focused secret-pattern scan | No matches |
 
-The only npm remediation offered for the development-only audit findings was a forced, breaking downgrade to `drizzle-kit@0.18.1`; it was deliberately not applied. No GitHub Actions workflow existed at this baseline. A workflow has since been prepared for the release candidate, but it is not CI evidence until it is pushed and a remote run completes.
+The only npm remediation offered for the development-only audit findings was a forced, breaking downgrade to `drizzle-kit@0.18.1`; it was deliberately not applied. No GitHub Actions workflow existed at this baseline. Current remote CI evidence is recorded separately in [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).
 
 ## Contract and workflow proof
 

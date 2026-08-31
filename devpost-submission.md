@@ -10,7 +10,7 @@ Say what you need, review one clear return or exchange plan, and approve it only
 
 This is an internal, paste-ready Devpost draft. Nothing has been submitted. The project is a new, separate returns-and-exchanges build created during The WebMCP Challenge. It reuses entrant-owned WebMCP safety and shared-state infrastructure from an earlier synthetic project, while the commerce model, tools, policy, accessible shopper experience, fixtures, evaluations, and demonstration were newly implemented here.
 
-The release candidate, corrected screenshots, and narrated 2:48 demo video are prepared. The corrected video is saved as private YouTube draft `SdPH6nQEkvc` with its thumbnail, English captions, audience setting, and checks complete. The remaining owner-gated items are selecting an open-source license, creating and approving a clean public snapshot repository, making the Site judge-accessible, making the video public after final action-time confirmation, completing personal form fields, and approving the final Devpost submission.
+The release candidate, corrected screenshots, and narrated 2:48 demo video are prepared. Private Site version 6 at exact source SHA `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457` passed an owner-authenticated in-app-browser smoke for `AAM-2048`, showing the generic `Signed-in shopper` label, exactly five live WebMCP descriptors, and no console errors. GitHub Actions run `33401292677` passed install, typecheck, lint, 87 Vitest tests, 2 Playwright tests, and build at that SHA. The corrected video is saved as private YouTube draft `SdPH6nQEkvc` with its thumbnail, English captions, audience setting, and checks complete. The remaining owner-gated items are selecting an open-source license, creating and approving a clean public snapshot repository, making the Site judge-accessible, making the video public after final action-time confirmation, completing personal form fields, and approving the final Devpost submission.
 
 ## Public Demo Link
 
@@ -39,7 +39,7 @@ The single video serves as both the project explainer and working WebMCP demonst
 - **Submitter type:** `TBD — Individual, Team of Individuals, or Organization`
 - **Country:** `TBD — owner selects the accurate country or countries of residence`
 - **Organization:** `TBD — leave blank unless applicable`
-- **Target AI clients:** ChatGPT in-app browser (primary target); Chrome 149+ with WebMCP enabled (secondary target). The current owner session has discovered the five Site tools; the final complete journey and clean-session judge smoke remain release gates.
+- **Target AI clients:** ChatGPT in-app browser (primary target); Chrome 149+ with WebMCP enabled (secondary target). The version-6 owner-authenticated in-app-browser journey discovered exactly five live WebMCP descriptors, read and staged `AAM-2048`, enforced ordinary-page approval, applied the approved plan once in `simulated_only` mode, rejected a duplicate apply, and produced no console errors. A clean-session judge smoke remains a release gate.
 - **AI tools used:** ChatGPT as the browser-agent client; Codex as the development assistant for specification, implementation, tests, accessibility checks, and deployment preparation.
 - **Learning level:** `TBD — None, Moderate, or Significant`
 - **AI career value:** `TBD — Yes or No`
@@ -134,14 +134,15 @@ This is not a live returns integration. Staging and apply use an isolated local 
 
 ## Verification evidence
 
-As reverified locally on August 31, 2026:
+As reverified locally and in remote CI on August 31, 2026:
 
 - Combined unit/integration suite: **87 of 87 passed** across eight files.
 - Playwright end-to-end suite: **2 of 2 passed**.
 - Typecheck, lint, production build, diff check, and runtime dependency audit: passed locally; the production-only audit reported zero vulnerabilities.
+- GitHub Actions run `33401292677` passed at exact source SHA `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457`, including install, typecheck, lint, 87 Vitest tests, 2 Playwright tests, and build.
 - The tests cover authentication, validation, deterministic policy, the five tool contracts, migrations, workspace isolation, approval, expiry and stale-state guards, atomic exactly-once apply, reset, audit ordering, indexes, and Shopify adapter reads.
 
-These are local verification results, not CI results. The final ChatGPT in-app-browser and clean Chrome judge-smoke evidence must be completed and recorded before publication.
+The owner-authenticated in-app-browser journey for version 6 also passed against `AAM-2048`. It showed the generic `Signed-in shopper` label, discovered exactly five live WebMCP descriptors, read Shopify-authoritative order and option data, staged the exact `$74.00` refund / size-9 `$0.00` exchange / keep plan, rejected apply before ordinary-page approval, read back the approved plan, applied it once in `simulated_only` mode, rejected a duplicate apply without a second effect, and produced no console errors. A clean-session judge smoke must still be completed after public access is approved.
 
 ## Screenshot Shot List
 
