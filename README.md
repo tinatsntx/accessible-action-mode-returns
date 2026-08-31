@@ -117,8 +117,8 @@ Current synthetic proof and environment details are recorded in [docs/VERIFICATI
 
 ## License and provenance
 
-No open-source license has been selected for this repository yet. An owner-approved license and a public repository are required before challenge submission; do not treat the current private deployment as permission to redistribute the code.
+Licensed under the [Apache License 2.0](LICENSE).
 
 This project was developed during the WebMCP Challenge. It reuses entrant-owned WebMCP, shared-state, safety, and accessibility infrastructure from the separate Intake Rescue project, while the returns-and-exchanges data model, tool contracts, merchant rules, fixtures, evaluations, and demonstration were newly implemented here. See the [provenance record](docs/PROVENANCE.md) for the complete boundary.
 
-Repository visibility, site visibility, license selection, real Shopify credentials/effects, demo-video publication, and Devpost submission remain separate owner-gated actions.
+Real Shopify credentials/effects and Devpost submission remain separate owner-gated actions.
