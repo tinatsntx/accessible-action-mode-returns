@@ -16,7 +16,6 @@ export type CommerceSourceIndicator = {
 
 export type Principal = {
   id: string;
-  email: string | null;
   displayName: string;
   localDevelopment: boolean;
 };
@@ -194,7 +193,6 @@ export type WorkspaceSnapshot = {
   };
   source: CommerceSourceIndicator;
   viewer: {
-    actorId: string;
     displayName: string;
     localDevelopment: boolean;
   };

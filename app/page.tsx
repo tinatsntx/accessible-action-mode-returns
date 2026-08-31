@@ -199,9 +199,9 @@ export default function Home() {
     };
   }, [showError]);
 
-  const workspaceActorId = workspace?.viewer.actorId;
+  const workspaceReady = Boolean(workspace);
   useEffect(() => {
-    if (!workspaceActorId) return;
+    if (!workspaceReady) return;
     const modelContext = document.modelContext;
     if (!modelContext) {
       const unavailable = window.setTimeout(() => setToolState('unavailable'), 0);
@@ -319,7 +319,7 @@ export default function Home() {
       active = false;
       controller.abort();
     };
-  }, [isShopifyDevelopment, showError, source.label, workspaceActorId]);
+  }, [isShopifyDevelopment, showError, source.label, workspaceReady]);
 
   function buildIntents(): ResolutionIntent[] {
     if (!order) return [];

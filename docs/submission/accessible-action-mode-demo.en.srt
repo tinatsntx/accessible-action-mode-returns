@@ -1,0 +1,250 @@
+1
+00:00:00,000 --> 00:00:03,884
+This is Accessible Action Mode,
+a WebMCP returns-and-exchanges workflow
+
+2
+00:00:03,884 --> 00:00:07,524
+built around a fictional order named
+A A M twenty forty-eight.
+
+3
+00:00:08,495 --> 00:00:11,651
+A shopper can describe several
+outcomes once,
+
+4
+00:00:12,197 --> 00:00:17,112
+review one exact plan, and keep control
+of the consequential step.
+
+5
+00:00:17,112 --> 00:00:20,279
+The page exposes exactly five
+structured WebMCP tools
+
+6
+00:00:20,279 --> 00:00:23,043
+in the shopper's authenticated
+workspace.
+
+7
+00:00:23,998 --> 00:00:25,506
+Get order reads the current order.
+
+8
+00:00:26,461 --> 00:00:29,427
+Get return exchange options reads
+eligibility, inventory,
+
+9
+00:00:29,427 --> 00:00:32,594
+refund calculations, and available
+methods.
+
+10
+00:00:33,549 --> 00:00:36,816
+These reads create no return
+and make no change to Shopify.
+
+11
+00:00:36,816 --> 00:00:38,013
+For this demonstration,
+
+12
+00:00:38,550 --> 00:00:40,954
+the connected Shopify development
+store supplies read-only evidence
+
+13
+00:00:40,954 --> 00:00:43,185
+for the fictional order.
+
+14
+00:00:44,148 --> 00:00:49,016
+The return deadline and free drop-off
+method shown by the demo
+
+15
+00:00:49,502 --> 00:00:51,480
+are local simulated policy, not Shopify
+return processing.
+
+16
+00:00:51,480 --> 00:00:53,596
+The shopper asks to refund
+the blue jacket,
+
+17
+00:00:54,085 --> 00:00:57,971
+exchange the shoes for size nine
+only when the exchange costs nothing,
+
+18
+00:00:58,500 --> 00:00:59,599
+keep the coffee maker,
+
+19
+00:01:00,108 --> 00:01:01,278
+and use a free drop-off.
+
+20
+00:01:02,244 --> 00:01:04,381
+Stage resolution plan turns those
+conditions into one local
+
+21
+00:01:04,381 --> 00:01:06,650
+review proposal.
+
+22
+00:01:07,606 --> 00:01:10,384
+The page shows a
+seventy-four-dollar jacket refund,
+
+23
+00:01:10,852 --> 00:01:13,822
+a size-nine shoe exchange at zero
+additional cost,
+
+24
+00:01:14,321 --> 00:01:15,491
+the coffee maker kept,
+
+25
+00:01:16,000 --> 00:01:17,648
+a free QR drop-off method,
+
+26
+00:01:18,136 --> 00:01:20,293
+a total refund of seventy-four dollars,
+
+27
+00:01:20,782 --> 00:01:22,186
+and zero additional cost.
+
+28
+00:01:23,111 --> 00:01:24,098
+Most importantly,
+
+29
+00:01:24,576 --> 00:01:26,184
+the plan is marked not submitted.
+
+30
+00:01:26,184 --> 00:01:28,820
+An early apply attempt fails
+with approval required.
+
+31
+00:01:29,762 --> 00:01:32,006
+There is no WebMCP approval tool.
+
+32
+00:01:32,908 --> 00:01:35,103
+Only the signed-in person can approve
+the exact plan
+
+33
+00:01:35,103 --> 00:01:36,777
+on the ordinary page.
+
+34
+00:01:37,699 --> 00:01:41,136
+The approval records the page actor,
+plan version, and time.
+
+35
+00:01:41,136 --> 00:01:45,126
+Get resolution plan then reads the
+same approved plan shown on the page.
+
+36
+00:01:46,091 --> 00:01:49,646
+Apply approved resolution rechecks
+authorization, approval, policy,
+
+37
+00:01:49,646 --> 00:01:53,137
+order and plan versions, expiry,
+
+38
+00:01:53,667 --> 00:01:56,331
+and idempotency before recording one
+simulated result
+
+39
+00:01:56,331 --> 00:01:58,835
+in the isolated demo workspace.
+
+40
+00:01:59,779 --> 00:02:02,273
+It does not process a Shopify return,
+
+41
+00:02:02,803 --> 00:02:03,981
+issue a real refund,
+
+42
+00:02:04,501 --> 00:02:05,827
+reserve real inventory,
+
+43
+00:02:06,305 --> 00:02:07,992
+or create a live shipping label.
+
+44
+00:02:07,992 --> 00:02:11,003
+A second apply is rejected as
+duplicate execution,
+
+45
+00:02:11,482 --> 00:02:13,705
+and no second simulated
+effect is created.
+
+46
+00:02:14,642 --> 00:02:16,886
+The activity history preserves
+the sequence:
+
+47
+00:02:17,334 --> 00:02:19,727
+read, stage, page approval,
+read the approved plan,
+
+48
+00:02:20,226 --> 00:02:24,144
+apply once, and reject the duplicate.
+
+49
+00:02:24,144 --> 00:02:27,996
+WebMCP makes the task explicit
+and synchronized with the normal page.
+
+50
+00:02:28,864 --> 00:02:30,733
+The agent can understand
+and prepare;
+
+51
+00:02:31,177 --> 00:02:33,235
+the merchant source supplies
+current facts;
+
+52
+00:02:33,678 --> 00:02:35,094
+the page enforces the rules;
+
+53
+00:02:35,519 --> 00:02:36,605
+and the shopper approves.
+
+54
+00:02:37,464 --> 00:02:39,626
+This is a synthetic, simulated proof
+of a safer and more accessible
+
+55
+00:02:39,626 --> 00:02:42,552
+post-purchase action mode.

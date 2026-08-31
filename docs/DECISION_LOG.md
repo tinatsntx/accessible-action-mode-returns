@@ -178,6 +178,16 @@ Read-only `returnableFulfillments` and `returnCalculate` established the jacket 
 
 The dual-source implementation is complete, locally verified, and deployed owner-only from `shopify-live-proof`. The CLI helper app has read-only scopes only; client-credential runtime authorization is a separate path from connector authorization. This decision does not authorize a Shopify write.
 
+## 2026-08-31 — Minimize public-release identity and payment surfaces
+
+### Decision
+
+Use the generic fixture label `Original payment method (synthetic, masked)` instead of a card brand or last four digits. Do not retain the platform email or full-name headers in the application principal, return the authenticated platform actor ID in the browser workspace snapshot, or expose any prefix of another actor identifier. Use bounded shopper labels in public output. Keep audit output generalized, omit unnecessary internal deployment and fictional-order identifiers from public evidence, restrict the reproducible capture script to loopback URLs, and keep generated capture output out of version control.
+
+### Reason
+
+None of those values are needed for the five-tool contract or the shopper's review. Removing them makes the public challenge build easier to audit and prevents fictional payment details, platform identifiers, or a misdirected capture run from being mistaken for production data or authority.
+
 ## Rejected directions
 
 - Intake Rescue unchanged

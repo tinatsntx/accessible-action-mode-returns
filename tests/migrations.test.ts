@@ -109,7 +109,6 @@ describe('D1 migration chain', () => {
 
     const actor: Principal = {
       id: 'migration-chain-shopper',
-      email: 'migration-chain-shopper@example.test',
       displayName: 'Migration Chain Shopper',
       localDevelopment: true,
     };

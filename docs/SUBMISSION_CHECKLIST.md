@@ -2,7 +2,7 @@
 
 ## Current evidence status
 
-Synthetic execution proof and Shopify live proof are separate. The synthetic workflow remains the only verified end-to-end execution path. On 2026-08-30, Shopify Levels 1–2 read-only proof passed against the owner-selected `AAM Returns Test` Dev store (`shop.plan.partnerDevelopment = true`) using fictional test order `AAM-2048`, and the dual-source build was deployed to the owner-only private Site. Do not infer CI, public release, or Level 3–4 proof from this checklist. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md). All public-release owner gates below remain unchecked.
+Synthetic execution proof and Shopify live proof are separate. The synthetic workflow remains the only verified end-to-end execution path. On 2026-08-30, Shopify Levels 1–2 read-only proof passed against the owner-selected `AAM Returns Test` Dev store (`shop.plan.partnerDevelopment = true`) using fictional test order `AAM-2048`, and the dual-source build was deployed to the owner-only private Site. On 2026-08-31, the release candidate passed 87 of 87 Vitest tests and 2 of 2 Playwright tests plus typecheck, lint, build, diff, and production-only dependency checks. A corrected narrated 2:48 video is saved as private YouTube draft `SdPH6nQEkvc` with its custom thumbnail, English captions, audience setting, and platform checks complete. Five corrected synthetic screenshots, a paste-ready Devpost draft, and a CI workflow are prepared. Do not infer a public release, completed remote CI run, public YouTube publication, final Devpost submission, or Shopify Level 3–4 proof from this checklist. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md).
 
 ## Verified Shopify evidence — 2026-08-30
 
@@ -26,8 +26,8 @@ Synthetic execution proof and Shopify live proof are separate. The synthetic wor
 
 ## Eligibility and registration
 
-- [ ] Registered for The WebMCP Challenge
-- [ ] Official rules reviewed
+- [x] Registered for The WebMCP Challenge
+- [x] Official rules reviewed
 - [ ] Submission belongs to the owner/team
 - [ ] No conflicting sponsored development
 
@@ -36,27 +36,29 @@ Synthetic execution proof and Shopify live proof are separate. The synthetic wor
 - [ ] Live URL works
 - [ ] ChatGPT in-app browser discovers all five tools
 - [ ] Chrome 149+ WebMCP path works
-- [ ] Ordinary no-agent path works
-- [ ] No real customer data
-- [ ] No real external side effects
-- [ ] Tool descriptions match actual behavior
-- [ ] Read-only annotations are accurate
-- [ ] Page approval is required
-- [ ] Duplicate apply rejected
-- [ ] Stale apply rejected
-- [ ] Accessible plan review works
+- [x] Ordinary no-agent path works locally
+- [x] No real customer data
+- [x] No real external side effects
+- [x] Tool descriptions match actual behavior
+- [x] Read-only annotations are accurate
+- [x] Page approval is required
+- [x] Duplicate apply rejected
+- [x] Stale apply rejected
+- [x] Accessible plan review works locally
 
 ## Repository
 
-- [ ] Public GitHub repository
+- [ ] Public GitHub repository (clean public snapshot; the private development history is not the publication target)
 - [ ] Open-source license visible
-- [ ] README contains setup and demo instructions
-- [ ] Source code and assets present
+- [x] README contains setup and demo instructions
+- [x] Source code and submission screenshots present
 - [ ] No secrets
 - [ ] No sensitive files
-- [ ] Commit history proves challenge-period work
-- [ ] Provenance explains Intake Rescue reuse
+- [x] Commit history proves challenge-period work
+- [x] Provenance explains Intake Rescue reuse
 - [ ] Exact release commit recorded
+
+The current release tree passed a local secret and sensitive-file scan. Keep these repository gates open until the clean snapshot is assembled, scanned, and approved.
 
 ## Live site
 
@@ -71,25 +73,25 @@ Synthetic execution proof and Shopify live proof are separate. The synthetic wor
 
 ## Video
 
-- [ ] Under three minutes
+- [x] Under three minutes (corrected master verified at 2:48)
 - [ ] Publicly visible on YouTube
-- [ ] Audio explains product and WebMCP use
-- [ ] Product works in first 15 seconds
-- [ ] No copyrighted music
-- [ ] No unapproved third-party trademarks
-- [ ] No personal notifications, credentials, or local paths
-- [ ] Accessibility claim is accurate
+- [x] Audio explains product and WebMCP use
+- [x] Product and five-tool-ready state are visible in the first 15 seconds
+- [x] No copyrighted music
+- [x] No unapproved third-party trademarks
+- [x] No personal notifications, credentials, or local paths
+- [x] Accessibility claim is accurate
 - [ ] Logged-out playback tested
 
 ## Devpost description
 
-- [ ] Explains why WebMCP is load-bearing
-- [ ] Explains improved user experience
-- [ ] Explains what shopper and agent do together
-- [ ] Explains implementation briefly
-- [ ] States synthetic and simulated boundaries
-- [ ] States future Shopify product path accurately
-- [ ] Avoids unsupported million-user or disability claims
+- [x] Explains why WebMCP is load-bearing
+- [x] Explains improved user experience
+- [x] Explains what shopper and agent do together
+- [x] Explains implementation briefly
+- [x] States synthetic and simulated boundaries
+- [x] States future Shopify product path accurately
+- [x] Avoids unsupported million-user or disability claims
 - [ ] Links live site, repository, and video
 
 ## Final
@@ -97,7 +99,7 @@ Synthetic execution proof and Shopify live proof are separate. The synthetic wor
 - [ ] Owner approves license
 - [ ] Owner approves public repository
 - [ ] Owner approves public site
-- [ ] Owner approves public video
+- [ ] Publish the corrected YouTube draft after final action-time confirmation
 - [ ] Owner approves final Devpost submission
 - [ ] Submit by 11:00 a.m. Central
 - [ ] Freeze all judged assets

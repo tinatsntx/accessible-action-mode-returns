@@ -16,7 +16,7 @@ const repository = await import('../lib/repository');
 const baseTime = new Date('2026-08-28T15:00:00.000Z');
 
 function principal(id: string): Principal {
-  return { id, email: `${id}@example.test`, displayName: id, localDevelopment: true };
+  return { id, displayName: id, localDevelopment: true };
 }
 
 const heroIntents: ResolutionIntent[] = [
@@ -81,7 +81,7 @@ describe('D1 returns workflow integration', () => {
         order: {
           orderId: SYNTHETIC_ORDER_ID,
           orderVersion: 'order-v1',
-          maskedRefundDestination: 'Visa •••• 1844',
+          maskedRefundDestination: 'Original payment method (synthetic, masked)',
           readOnly: true,
         },
       });
@@ -89,7 +89,8 @@ describe('D1 returns workflow integration', () => {
       expect(workspace.order.items.map((item) => item.unitPrice)).toEqual(['74.00', '96.00', '119.00']);
       expect(workspace.plans).toHaveLength(0);
     }
-    expect(alphaWorkspace.viewer.actorId).not.toBe(betaWorkspace.viewer.actorId);
+    expect(alphaWorkspace.viewer.displayName).toBe('Local synthetic shopper');
+    expect(betaWorkspace.viewer.displayName).toBe('Local synthetic shopper');
   });
 
   it('keeps plan identifiers and reads inside the authenticated workspace', async () => {

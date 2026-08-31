@@ -18,7 +18,7 @@ function order(overrides: Partial<Order> = {}): Order {
     orderId: SYNTHETIC_ORDER_ID,
     orderVersion: 'order-v1',
     currency: 'USD',
-    maskedRefundDestination: 'Visa •••• 1844',
+    maskedRefundDestination: 'Original payment method (synthetic, masked)',
     status: 'delivered',
     items: [
       {
@@ -96,7 +96,7 @@ describe('deterministic return and exchange policy', () => {
     expect(options.optionsByItem.find((item) => item.itemId === ITEM_IDS.jacket)).toMatchObject({
       eligible: true,
       refundAmount: '74.00',
-      refundDestinationMasked: 'Visa •••• 1844',
+      refundDestinationMasked: 'Original payment method (synthetic, masked)',
     });
     expect(options.optionsByItem.find((item) => item.itemId === ITEM_IDS.shoes)?.exchangeVariants[0]).toEqual({
       variantId: 'SHOES-SIZE-9',

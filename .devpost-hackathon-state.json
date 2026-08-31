@@ -18,7 +18,7 @@
     "ai_usage": "ChatGPT invokes five explicit WebMCP tools; merchant-authoritative policy stages one exact plan while approval remains on the ordinary page.",
     "codex_usage": "Codex maintains the specification, synthetic implementation, tests, accessibility proof, and private deployment from the repository."
   },
-  "current_stage": "resources",
+  "current_stage": "prepare-submission",
   "completed_stages": [
     "start-hackathon",
     "review"
@@ -39,7 +39,7 @@
   },
   "submission": {
     "draft_file": "devpost-submission.md",
-    "status": "not-started"
+    "status": "drafting"
   },
-  "next_command": "resources"
+  "next_command": "prepare-submission"
 }

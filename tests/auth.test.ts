@@ -6,7 +6,7 @@ afterEach(() => {
 });
 
 describe('authenticated shopper boundary', () => {
-  it('accepts a valid platform identity and decodes the display name', () => {
+  it('accepts a valid platform identity without exposing platform identity fields as the display label', () => {
     const request = new Request('https://returns.example/api/workspace', {
       headers: {
         'oai-authenticated-user-id': 'shopper-123',
@@ -18,8 +18,7 @@ describe('authenticated shopper boundary', () => {
 
     expect(getPrincipal(request)).toEqual({
       id: 'shopper-123',
-      email: 'shopper@example.test',
-      displayName: 'Ada Lovelace',
+      displayName: 'Signed-in shopper',
       localDevelopment: false,
     });
   });

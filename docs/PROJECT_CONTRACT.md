@@ -13,7 +13,7 @@ tinatsntx/accessible-action-mode-returns
 Local-folder target:
 
 ```text
-C:\Users\mstin\OneDrive\Documents\03 - Personal\Accessible Action Mode - Returns and Exchanges
+<personal-documents>/Accessible Action Mode - Returns and Exchanges
 ```
 
 ## Frozen product statement

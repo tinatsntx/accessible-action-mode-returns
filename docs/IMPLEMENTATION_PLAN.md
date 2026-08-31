@@ -31,7 +31,7 @@ The existing Intake Rescue local folder, GitHub repository, and live site remain
 
 1. Verify the Intake Rescue working tree is clean.
 2. Create the new local folder:
-   `C:\Users\mstin\OneDrive\Documents\03 - Personal\Accessible Action Mode - Returns and Exchanges`
+   `<personal-documents>/Accessible Action Mode - Returns and Exchanges`
 3. Clone/copy Intake Rescue into the new folder without hard links and preserve history.
 4. Rename the old remote so no command can push to Intake Rescue accidentally.
 5. Add this starter documentation.
@@ -104,7 +104,7 @@ If this vertical slice is not working reliably by the end of the first full impl
 The safe, completed integration boundary is read-only Levels 1–2 proof:
 
 1. Verify the Partner development-store gate and use only `aam-returns-test.myshopify.com`.
-2. Use the fictional, tagged `AAM-2048` order (`gid://shopify/Order/6127714500659`) and reject any other store, order, SKU, currency, price, quantity, or fulfillment shape.
+2. Use the fictional, tagged `AAM-2048` order selected by the server-only allowlist and reject any other store, order, SKU, currency, price, quantity, or fulfillment shape.
 3. Authenticate only on the server with `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`; exchange a temporary Admin token in memory and never expose or persist credentials.
 4. Pin Admin GraphQL `2026-07` and read the order, returnable fulfillments, replacement variant/inventory, and `returnCalculate` only.
 5. Normalize reads into source-specific, sanitized D1 snapshots keyed to the authenticated source workspace. Preserve synthetic mode as the default fallback.

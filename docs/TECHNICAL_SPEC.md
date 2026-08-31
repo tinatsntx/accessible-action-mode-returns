@@ -291,7 +291,7 @@ AAM_COMMERCE_SOURCE=shopify_development
 SHOPIFY_SHOP=aam-returns-test[.myshopify.com]
 SHOPIFY_CLIENT_ID=<server secret>
 SHOPIFY_CLIENT_SECRET=<server secret>
-SHOPIFY_ORDER_ID=gid://shopify/Order/6127714500659
+SHOPIFY_ORDER_ID=gid://shopify/Order/<fictional_order_id>
 ```
 
 The adapter normalizes the shop to `aam-returns-test.myshopify.com` and rejects another store or order. The allowlisted display name is `AAM-2048`; the accepted fictional fixture also has the fixed product SKUs `AAM-JACKET-MID-M`, `AAM-SHOE-STONE-085`, `AAM-SHOE-STONE-090`, and `AAM-COFFEE-BLACK`. Shopify client credentials are exchanged for a temporary Admin token on the server and are never exposed to the page, persisted in D1, or written to logs.

@@ -11,18 +11,6 @@ export class AuthenticationError extends Error {
   }
 }
 
-function decodeDisplayName(headers: Headers) {
-  const encoded = headers.get('oai-authenticated-user-full-name');
-  if (!encoded || headers.get('oai-authenticated-user-full-name-encoding') !== 'percent-encoded-utf-8') {
-    return null;
-  }
-  try {
-    return decodeURIComponent(encoded);
-  } catch {
-    return null;
-  }
-}
-
 export function getPrincipal(request: Request): Principal {
   const url = new URL(request.url);
   const isLocalhost = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
@@ -39,7 +27,8 @@ export function getPrincipal(request: Request): Principal {
     throw new AuthenticationError();
   }
 
-  const email = request.headers.get('oai-authenticated-user-email');
-  const displayName = decodeDisplayName(request.headers) || email || (allowLocalIdentity ? 'Local synthetic shopper' : 'Signed-in shopper');
-  return { id, email, displayName, localDevelopment: !platformId && allowLocalIdentity };
+  // Keep identity-bearing platform headers server-side. Public workspace
+  // snapshots receive only this bounded role label.
+  const displayName = !platformId && allowLocalIdentity ? 'Local synthetic shopper' : 'Signed-in shopper';
+  return { id, displayName, localDevelopment: !platformId && allowLocalIdentity };
 }

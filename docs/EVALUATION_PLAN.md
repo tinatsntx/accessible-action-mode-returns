@@ -6,9 +6,9 @@ Evaluations test whether the agent understands the tool surface and completes th
 
 ## Evidence status
 
-`AAM-2048`, the synthetic automated/browser suites, and the Shopify development-store Levels 1–2 read proof are current evidence. The verified Shopify source is `aam-returns-test.myshopify.com`, with the fictional order `AAM-2048` (`gid://shopify/Order/6127714500659`). Store Gate A passed for this development store. The server-only adapter authenticated with client credentials and read the exact order, returnable fulfillments, replacement size-9 inventory, and a read-only `returnCalculate` result: jacket refund `$74.00`, shoes size-9 exchange `$0.00` additional cost, and `$74.00` net refund. No Shopify return, refund, fulfillment, inventory, label, or merchant operation was created.
+`AAM-2048`, the synthetic automated/browser suites, and the Shopify development-store Levels 1–2 read proof are current evidence. The verified Shopify source is `aam-returns-test.myshopify.com`, with the fictional test order `AAM-2048`. Store Gate A passed for this development store. The server-only adapter authenticated with client credentials and read the exact order, returnable fulfillments, replacement size-9 inventory, and a read-only `returnCalculate` result: jacket refund `$74.00`, shoes size-9 exchange `$0.00` additional cost, and `$74.00` net refund. No Shopify return, refund, fulfillment, inventory, label, or merchant operation was created.
 
-Shopify deadline data is unknown for the fields used by this adapter, and the free QR drop-off method is explicitly a local `simulated demo` policy value. The application repository owns staging, approval, audit, and `simulated_only` apply. Owner-only Site version 4 is deployed from the verified branch commit, but CI, public release, and submission are not current evidence and must not be counted as passed. The earlier Trial-shop `partnerDevelopment = false` result remains historical; see [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md), [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md).
+Shopify deadline data is unknown for the fields used by this adapter, and the free QR drop-off method is explicitly a local `simulated demo` policy value. The application repository owns staging, approval, audit, and `simulated_only` apply. Owner-only Site version 5 is deployed from the verified branch commit, but CI, public release, and submission are not current evidence and must not be counted as passed. The earlier Trial-shop `partnerDevelopment = false` result remains historical; see [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md), [SHOPIFY_MCP_DISCOVERY.md](SHOPIFY_MCP_DISCOVERY.md), and [SHOPIFY_TEST_FIXTURE.md](SHOPIFY_TEST_FIXTURE.md).
 
 The synthetic source remains the default and safe fallback when `AAM_COMMERCE_SOURCE` is unset. Source-specific logical workspaces and sanitized D1 snapshots prevent Shopify reads from crossing authenticated workspace boundaries; credentials and access tokens are server-only and are not persisted.
 
@@ -36,7 +36,7 @@ The page exposes exactly five vendor-neutral tools: `get_order`, `get_return_exc
 ```text
 AAM-2048
 Currency: USD
-Payment destination: Visa •••• 1844
+Payment destination: Original payment method (synthetic, masked)
 ```
 
 This masked destination is the synthetic fixture value. In Shopify development mode the adapter returns the less-specific `Original payment method (Shopify-managed)` value; no unmasked payment data is read or exposed.

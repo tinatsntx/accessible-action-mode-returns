@@ -22,7 +22,7 @@ import {
 } from '../policy';
 
 const SYNTHETIC_RETURN_DEADLINE = '2026-09-30T23:59:59.000Z';
-const SYNTHETIC_MASKED_REFUND_DESTINATION = 'Visa •••• 1844';
+const SYNTHETIC_MASKED_REFUND_DESTINATION = 'Original payment method (synthetic, masked)';
 
 const FIXTURE_ITEMS = [
   {

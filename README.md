@@ -16,6 +16,10 @@ The deterministic order `AAM-2048` contains a blue field jacket, running shoes, 
 
 The normal interface remains usable when WebMCP is unavailable.
 
+## Live demo
+
+Current live deployment: [Accessible Action Mode — Returns & Exchanges](https://accessible-action-mode-returns.tinatsntx.chatgpt.site/). It is an owner-authenticated development deployment while the public challenge release is being prepared; anonymous access is not evidence of judge access. The demo uses fictional order data and keeps all return, exchange, refund, label, and fulfillment effects simulated locally.
+
 ## Shopify proof status — 2026-08-30
 
 The connector is now authorized to **AAM Returns Test** (`aam-returns-test.myshopify.com`), a Basic Shopify development store with `shop.plan.partnerDevelopment = true`. The fictional `AAM-2048` order is `test:true`, paid, fulfilled, and contains exactly three fictional items. Read-only `returnableFulfillments` and `returnCalculate` evidence produced the jacket `$74.00` refund, the size-9 shoe exchange at `$0.00`, and the coffee-maker keep outcome. This reaches Shopify Levels 1–2.
@@ -45,11 +49,17 @@ There is deliberately no approval, rejection, reset, or stale-state tool. Approv
 Requirements: Node.js 22.13 or newer and npm.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
 Open `http://localhost:3000`. Local development uses a synthetic identity stored for the browser session; non-local and production requests require the platform identity headers supplied by the hosting environment.
+
+For the browser suite, install the local Chromium binary once:
+
+```bash
+npx playwright install chromium
+```
 
 ## Verification
 
@@ -62,6 +72,17 @@ npm run build
 ```
 
 Vitest covers authentication, request validation, deterministic policy, the five tool contracts, the complete historical-to-current D1 migration chain, workspace isolation, approval, stale and expiry guards, atomic exactly-once apply, reset, audit ordering, and indexes. Playwright invokes the actual registered execute closures and also checks the ordinary keyboard/reflow/reduced-motion/axe path.
+
+The short, reproducible walkthrough is documented in the [demo script](docs/DEMO_SCRIPT.md). It shows the verified Shopify development-store reads separately from the local simulated apply boundary; it does not perform a live return, refund, label, inventory, fulfillment, or merchant mutation.
+
+To reproduce the synthetic five-tool screenshot and browser-video capture, start the app on port 3100 in one terminal, then run the capture command in another:
+
+```bash
+npm run dev -- --port 3100
+npm run capture:submission
+```
+
+The capture uses a unique local synthetic identity, invokes the actual registered execute closures, and writes ignored artifacts under `output/submission`. `AAM_DEMO_URL` must be an `http://` or `https://` loopback URL whose host is exactly `localhost`, `127.0.0.1`, or `::1`; credentials, other protocols, and non-loopback hosts are rejected before Chromium launches. Set `AAM_CAPTURE_DIR` to choose another output folder. Do not point the script at a production store or real customer data.
 
 Current synthetic proof and environment details are recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). Current Shopify development-store evidence, the 87-test combined suite, private deployment record, and retained historical gate are in [docs/TEN_X_VERIFICATION.md](docs/TEN_X_VERIFICATION.md).
 
@@ -93,5 +114,11 @@ Current synthetic proof and environment details are recorded in [docs/VERIFICATI
 - [Usability results template](docs/USABILITY_RESULTS_TEMPLATE.md)
 - [Public release audit](docs/PUBLIC_RELEASE_AUDIT.md)
 - [Submission checklist](docs/SUBMISSION_CHECKLIST.md)
+
+## License and provenance
+
+No open-source license has been selected for this repository yet. An owner-approved license and a public repository are required before challenge submission; do not treat the current private deployment as permission to redistribute the code.
+
+This project was developed during the WebMCP Challenge. It reuses entrant-owned WebMCP, shared-state, safety, and accessibility infrastructure from the separate Intake Rescue project, while the returns-and-exchanges data model, tool contracts, merchant rules, fixtures, evaluations, and demonstration were newly implemented here. See the [provenance record](docs/PROVENANCE.md) for the complete boundary.
 
 Repository visibility, site visibility, license selection, real Shopify credentials/effects, demo-video publication, and Devpost submission remain separate owner-gated actions.

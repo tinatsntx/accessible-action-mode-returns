@@ -519,7 +519,7 @@ function seedStatements(db: D1Database, workspaceId: string, now: Date) {
     db
       .prepare(`INSERT INTO orders
         (workspace_id, order_id, order_version, currency, masked_refund_destination, status, created_at, updated_at)
-        VALUES (?, ?, 1, 'USD', 'Visa •••• 1844', 'delivered', ?, ?)`)
+        VALUES (?, ?, 1, 'USD', 'Original payment method (synthetic, masked)', 'delivered', ?, ?)`)
       .bind(workspaceId, SYNTHETIC_ORDER_ID, createdAt, createdAt),
     db
       .prepare(`INSERT INTO order_items
@@ -691,7 +691,6 @@ async function syncSourceSnapshot(
   if (source.kind === 'synthetic') {
     await ensureWorkspaceSeed(db, workspaceId, {
       id: workspaceId,
-      email: null,
       displayName: workspaceId,
       localDevelopment: true,
     }, now);
@@ -1004,7 +1003,7 @@ function hydratePlan(
     status,
     approvalStatus: row.status === 'rejected' ? 'rejected' : row.status === 'approved' || row.status === 'applied' ? 'approved' : 'pending',
     approvedByMasked: row.approved_by
-      ? row.approved_by === principal.id ? 'Current signed-in shopper' : `Shopper ${row.approved_by.slice(0, 6)}…`
+      ? row.approved_by === principal.id ? 'Current signed-in shopper' : 'Authenticated shopper'
       : null,
     approvedAt: row.approved_at,
     rejectedAt: row.rejected_at,
@@ -1089,8 +1088,7 @@ async function snapshotFromDb(db: D1Database, workspaceId: string, principal: Pr
     },
     source: sourceState.source,
     viewer: {
-      actorId: principal.id,
-      displayName: principal.displayName,
+      displayName: principal.localDevelopment ? 'Local synthetic shopper' : 'Signed-in shopper',
       localDevelopment: principal.localDevelopment,
     },
     order,

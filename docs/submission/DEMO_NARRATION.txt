@@ -1,0 +1,15 @@
+This is Accessible Action Mode, a WebMCP returns-and-exchanges workflow built around a fictional order named A A M twenty forty-eight. A shopper can describe several outcomes once, review one exact plan, and keep control of the consequential step.
+
+The page exposes exactly five structured WebMCP tools in the shopper's authenticated workspace. Get order reads the current order. Get return exchange options reads eligibility, inventory, refund calculations, and available methods. These reads create no return and make no change to Shopify.
+
+For this demonstration, the connected Shopify development store supplies read-only evidence for the fictional order. The return deadline and free drop-off method shown by the demo are local simulated policy, not Shopify return processing.
+
+The shopper asks to refund the blue jacket, exchange the shoes for size nine only when the exchange costs nothing, keep the coffee maker, and use a free drop-off. Stage resolution plan turns those conditions into one local review proposal. The page shows a seventy-four-dollar jacket refund, a size-nine shoe exchange at zero additional cost, the coffee maker kept, a free QR drop-off method, a total refund of seventy-four dollars, and zero additional cost. Most importantly, the plan is marked not submitted.
+
+An early apply attempt fails with approval required. There is no WebMCP approval tool. Only the signed-in person can approve the exact plan on the ordinary page. The approval records the page actor, plan version, and time.
+
+Get resolution plan then reads the same approved plan shown on the page. Apply approved resolution rechecks authorization, approval, policy, order and plan versions, expiry, and idempotency before recording one simulated result in the isolated demo workspace. It does not process a Shopify return, issue a real refund, reserve real inventory, or create a live shipping label.
+
+A second apply is rejected as duplicate execution, and no second simulated effect is created. The activity history preserves the sequence: read, stage, page approval, read the approved plan, apply once, and reject the duplicate.
+
+WebMCP makes the task explicit and synchronized with the normal page. The agent can understand and prepare; the merchant source supplies current facts; the page enforces the rules; and the shopper approves. This is a synthetic, simulated proof of a safer and more accessible post-purchase action mode.

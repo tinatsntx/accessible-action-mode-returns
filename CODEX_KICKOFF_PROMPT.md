@@ -21,13 +21,13 @@ The product must prove one interaction:
 Existing source project—READ ONLY:
 
 ```text
-C:\Users\mstin\OneDrive\Documents\03 - Personal\Intake Rescue
+<personal-documents>/Intake Rescue
 ```
 
 New project folder to create:
 
 ```text
-C:\Users\mstin\OneDrive\Documents\03 - Personal\Accessible Action Mode - Returns and Exchanges
+<personal-documents>/Accessible Action Mode - Returns and Exchanges
 ```
 
 Target GitHub repository:

@@ -23,7 +23,7 @@ vi.mock('@/db', () => ({
 
 const repository = await import('../lib/repository');
 
-const ORDER_GID = 'gid://shopify/Order/6127714500659';
+const ORDER_GID = 'gid://shopify/Order/9999999999999';
 const JACKET_LINE_GID = 'gid://shopify/LineItem/1001';
 const SHOES_LINE_GID = 'gid://shopify/LineItem/1002';
 const COFFEE_LINE_GID = 'gid://shopify/LineItem/1003';
@@ -65,7 +65,7 @@ const heroIntents: ResolutionIntent[] = [
 ];
 
 function principal(id: string): Principal {
-  return { id, email: `${id}@example.test`, displayName: id, localDevelopment: true };
+  return { id, displayName: id, localDevelopment: true };
 }
 
 function jsonResponse(payload: unknown, status = 200) {

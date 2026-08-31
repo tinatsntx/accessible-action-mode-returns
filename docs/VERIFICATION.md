@@ -1,20 +1,20 @@
 # Verification record
 
-This document is the synthetic baseline record. The separate read-only Shopify discovery, safety stop, and protected fallback are recorded in [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md); they do not constitute Shopify integration proof.
+This document is the historical synthetic baseline record from 2026-08-28. Current read-only Shopify development-store proof is recorded in [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md), and current publication status is recorded in [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md). The counts and deployment identifiers below describe that earlier baseline and are not the current release totals.
 
 Verified on 2026-08-28 with Node.js `v24.12.0` and npm `11.6.2`.
 
 ## Release scope
 
-This release is a private, synthetic returns-and-exchanges demonstration. It does not connect to Shopify, payment processors, carriers, inventory systems, or any other merchant service. Applying a plan mutates only the per-user demonstration workspace in D1. Repository publication, Site access, and deployment remained owner-only throughout this record.
+At this baseline, the release was a private, synthetic returns-and-exchanges demonstration and did not connect to Shopify, payment processors, carriers, inventory systems, or any other merchant service. The later Shopify development-store adapter adds read-only order, returnability, and calculation evidence only; staging and apply still mutate only the per-user demonstration workspace in D1. Repository publication and Site access remained owner-only throughout this historical record.
 
 ## Source and deployment evidence
 
 - Implementation commit: `075fcff240545c88f41c33e2c0b11fa60ace0111` (`feat: build accessible returns workflow`).
 - GitHub repository: `tinatsntx/accessible-action-mode-returns`; visibility verified as `PRIVATE`; default branch `main`; remote `main` was re-read after each publication and matched the then-current local commit.
-- Site project: `appgprj_6a919c82225881918367dbd316069230`.
-- Saved Site version 2: `appgprj_6a919c82225881918367dbd316069230~appgver_86bdc564c56c819194075f13a4ef56fc`, built from commit `c48455d9f2ffc3b88404b789c767f51ebd42f1de` and a successful local Vinext archive.
-- Production deployment: `appgdep_6a91a188b0348191a09b503b23c98a6f`, status `succeeded`.
+- Site project identifier: retained privately.
+- Saved Site version 2: built from commit `c48455d9f2ffc3b88404b789c767f51ebd42f1de` and a successful local Vinext archive; the internal version identifier is omitted from public evidence.
+- Production deployment status: `succeeded`; the internal deployment identifier is omitted from public evidence.
 - Owner-only URL: <https://accessible-action-mode-returns.tinatsntx.chatgpt.site>.
 - Site access was re-read after deployment: current caller `owner`, custom access policy revision 1, one allowed owner account, no allowed groups, no editors, no external visitors, and external visitor invites disabled.
 - The deployed URL served the expected ChatGPT authentication gate. After the owner explicitly authorized the consent step, the Site loaded the authenticated synthetic workspace, identified the current shopper, and reported `5 agent tools ready`.
@@ -34,7 +34,7 @@ This release is a private, synthetic returns-and-exchanges demonstration. It doe
 | `git diff --check` | Passed |
 | Focused secret-pattern scan | No matches |
 
-The only npm remediation offered for the development-only audit findings is a forced, breaking downgrade to `drizzle-kit@0.18.1`; it was deliberately not applied. There are no GitHub Actions workflows in this repository, so `gh run list` correctly returned an empty list rather than a CI result.
+The only npm remediation offered for the development-only audit findings was a forced, breaking downgrade to `drizzle-kit@0.18.1`; it was deliberately not applied. No GitHub Actions workflow existed at this baseline. A workflow has since been prepared for the release candidate, but it is not CI evidence until it is pushed and a remote run completes.
 
 ## Contract and workflow proof
 
@@ -45,8 +45,8 @@ The only npm remediation offered for the development-only audit findings is a fo
 - The hero journey proves `AAM-2048`: jacket refund `$74.00`; shoes exchange to size 9 for `$0.00`; coffee maker kept; free QR drop-off; total refund `$74.00`; additional amount `$0.00`; and a clearly staged, not-submitted plan.
 - Apply before page approval returns `APPROVAL_REQUIRED`. Page approval records attribution, time, and version. The first approved apply succeeds; repeated apply is visibly rejected and creates no second execution.
 - Rejected, expired, policy-changed, order-stale, item-stale, plan-stale, and content-tampered plans fail closed without partial business mutation.
-- The authenticated production walkthrough invoked all five registered tools. It staged plan `PLAN-A8244898`, visibly synchronized the not-submitted page review, blocked pre-approval apply with `APPROVAL_REQUIRED`, accepted the ordinary-page approval, and applied once at `2026-08-28T14:59:39.555Z`.
-- The successful production apply returned a `$74.00` pending refund, the `Stone · Size 9` exchange reservation, free QR drop-off, and order transition `order-v1` to `order-v2`. Reusing the same idempotency key returned `DUPLICATE_EXECUTION`; a final read showed the order still at `order-v2`, the jacket and shoes at `item-v2`, and the untouched coffee maker at `item-v1`.
+- The authenticated owner-only Site walkthrough invoked all five registered tools against the synthetic D1 workspace. It staged plan `PLAN-A8244898`, visibly synchronized the not-submitted page review, blocked pre-approval apply with `APPROVAL_REQUIRED`, accepted the ordinary-page approval, and applied the local simulation once at `2026-08-28T14:59:39.555Z`.
+- The successful owner-only Site simulation returned a `$74.00` pending refund state, the local `Stone · Size 9` exchange reservation, free QR drop-off, and local order transition `order-v1` to `order-v2`. No commerce provider was mutated. Reusing the same idempotency key returned `DUPLICATE_EXECUTION`; a final read showed the simulated order still at `order-v2`, the jacket and shoes at `item-v2`, and the untouched coffee maker at `item-v1`.
 
 ## Database and isolation proof
 
@@ -60,6 +60,6 @@ The only npm remediation offered for the development-only audit findings is a fo
 - Browser checks cover keyboard-only use, landmarks, headings, labels, live-region errors, visible focus, reduced motion, 200% zoom/reflow, and absence of page-level horizontal overflow.
 - The ordinary-page journey passes an `axe-core` scan with no detected violations in the tested state.
 
-## Manual owner gates still closed
+## Manual owner gates still closed at this baseline
 
 The following remain intentionally undone: public repository visibility, an open-source license choice, public Site access, a public demo video, Devpost submission, judge access instructions, and any real Shopify or merchant integration. Each requires a separate owner decision.

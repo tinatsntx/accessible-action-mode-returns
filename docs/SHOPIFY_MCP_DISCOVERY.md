@@ -60,39 +60,15 @@ Validated, read-only Admin GraphQL queries established:
 - `ordersCount(query: "test:true")`: `0` with exact precision.
 - `productsCount`: `0` with exact precision.
 - `customersCount`: `0` with exact precision.
-- Connected app: `Shopify ChatGPT MCP App` (`shopify-chatgpt-mcp-app`).
+- Connected connector: historical connector snapshot (exact internal app identity omitted from this public record).
 
 No individual order or customer record was read.
 
-## Historical connector app scopes — 2026-08-28
+## Historical connector capability snapshot — 2026-08-28
 
-The installed connector exposed the following granted Admin scopes. Their presence describes connector capability; it does not prove protected-customer-data approval, Customer Account API configuration, runtime authorization, or permission to write to this non-development Trial shop.
+The historical connector exposed a broad Admin capability surface, including write-capable operations. This snapshot is retained only to document the earlier safety review: none of those write capabilities were used for this project, and no Shopify mutation was attempted. Exact connector app identifiers and detailed scope inventories are intentionally omitted from this public record.
 
-Read scopes:
-
-```text
-read_all_orders, read_analytics, read_checkout_branding_settings, read_checkouts,
-read_companies, read_content, read_customers, read_discounts, read_draft_orders,
-read_files, read_fulfillments, read_inventory, read_legal_policies, read_locales,
-read_locations, read_marketing_events, read_markets,
-read_merchant_managed_fulfillment_orders, read_metaobject_definitions,
-read_metaobjects, read_online_store_navigation, read_order_edits, read_orders,
-read_price_rules, read_products, read_publications, read_reports, read_returns,
-read_shipping, read_themes, read_translations, read_validations
-```
-
-Write scopes:
-
-```text
-write_checkout_branding_settings, write_checkouts, write_content, write_customers,
-write_discounts, write_draft_orders, write_files, write_fulfillments,
-write_inventory, write_locales, write_locations, write_marketing_events,
-write_markets, write_merchant_managed_fulfillment_orders,
-write_metaobject_definitions, write_metaobjects, write_online_store_navigation,
-write_order_edits, write_orders, write_price_rules, write_products,
-write_publications, write_returns, write_shipping, write_themes,
-write_translations, write_validations
-```
+The current CLI helper and application adapter are read-only for Shopify. They use allowlisted development-store reads and calculation queries only. Local plan approval and simulated apply remain isolated application behavior; they do not invoke Shopify write APIs.
 
 ## Tool inventory
 
@@ -148,7 +124,7 @@ Official Shopify documentation showed `2026-07` as the current latest Admin and 
 - Self-serve returns require authenticated Customer Account API requests, fulfilled items, Customer Account API 2025-04 or newer, and protected-customer-data compliance.
 - `orderRequestReturn` submits a merchant-reviewable request rather than directly creating an approved return.
 - Admin `returnCalculate` calculates financial impact without creating a return.
-- Exchanges require Admin authentication plus `read_returns` and `write_returns`; `returnCreate` records intent, while `returnProcess` later confirms exchange items, creates fulfillment orders, and affects financial reporting.
+- Exchanges require Admin authentication plus the returns read and write permissions; `returnCreate` records intent, while `returnProcess` later confirms exchange items, creates fulfillment orders, and affects financial reporting.
 
 Sources: [Customer Account API](https://shopify.dev/docs/api/customer/latest), [self-serve returns](https://shopify.dev/docs/apps/build/orders-fulfillment/returns-apps/build-self-serve-returns), [return management](https://shopify.dev/docs/apps/build/orders-fulfillment/returns-apps/build-return-management), [exchanges](https://shopify.dev/docs/apps/build/orders-fulfillment/returns-apps/manage-exchanges), and [return processing](https://shopify.dev/docs/apps/build/orders-fulfillment/returns-apps/migrate-to-return-processing).
 

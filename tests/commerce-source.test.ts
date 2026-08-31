@@ -15,7 +15,7 @@ import { ITEM_IDS, SYNTHETIC_SOURCE } from '../lib/policy';
 
 type JsonRecord = Record<string, unknown>;
 
-const ORDER_GID = 'gid://shopify/Order/6127714500659';
+const ORDER_GID = 'gid://shopify/Order/9999999999999';
 const JACKET_LINE_GID = 'gid://shopify/LineItem/1001';
 const SHOES_LINE_GID = 'gid://shopify/LineItem/1002';
 const COFFEE_LINE_GID = 'gid://shopify/LineItem/1003';
