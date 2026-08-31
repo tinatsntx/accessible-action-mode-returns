@@ -16,7 +16,7 @@ Status: **VERIFIED — Shopify Levels 1–2 achieved.**
 
 The fixture contains the planned midnight field jacket, stone running shoes initially in size 8.5, and matte-black countertop coffee maker. Read-only `returnableFulfillments` and `returnCalculate` proved the jacket `$74.00` refund, size-9 shoe exchange at `$0.00`, and coffee-maker keep result. No live return, refund, label, or fulfillment mutation occurred; `returnProcess` was never used. Levels 3–4 were not attempted.
 
-The CLI helper app has read-only scopes only. Client-credential runtime authorization is separate from connector authorization. The private dual-source implementation is complete and locally verified; this fixture record does not claim deployment until a deployed smoke passes.
+The CLI helper app has read-only scopes only. Client-credential runtime authorization is separate from connector authorization. The private dual-source implementation is locally verified and deployed owner-only; this fixture record does not claim any Shopify write.
 
 ## Historical fixture record — 2026-08-28
 

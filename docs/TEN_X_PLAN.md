@@ -4,7 +4,7 @@ Status: **Levels 1–2 achieved against the verified development store** on 2026
 
 The current evidence is the AAM Returns Test store (`aam-returns-test.myshopify.com`), Basic plan, with `shop.plan.partnerDevelopment = true`. Its fictional `AAM-2048` order is test-only, paid, fulfilled, and contains exactly three items. Read-only `returnableFulfillments` and `returnCalculate` produced the jacket `$74.00` refund, size-9 shoe exchange at `$0.00`, and coffee-maker keep result. No live return, refund, label, or fulfillment mutation occurred, and `returnProcess` was never used.
 
-The private dual-source implementation is complete and locally verified on `shopify-live-proof`. The CLI helper app has read-only scopes only; client-credential runtime authorization is a separate path from connector authorization. Private Site deployment remains pending in this record.
+The private dual-source implementation is complete, locally verified, and deployed owner-only from `shopify-live-proof`. The CLI helper app has read-only scopes only; client-credential runtime authorization is a separate path from connector authorization.
 
 ## Historical safety-gate record — 2026-08-28
 

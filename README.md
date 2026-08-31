@@ -20,7 +20,7 @@ The normal interface remains usable when WebMCP is unavailable.
 
 The connector is now authorized to **AAM Returns Test** (`aam-returns-test.myshopify.com`), a Basic Shopify development store with `shop.plan.partnerDevelopment = true`. The fictional `AAM-2048` order is `test:true`, paid, fulfilled, and contains exactly three fictional items. Read-only `returnableFulfillments` and `returnCalculate` evidence produced the jacket `$74.00` refund, the size-9 shoe exchange at `$0.00`, and the coffee-maker keep outcome. This reaches Shopify Levels 1–2.
 
-Levels 3–4 were not attempted, and `returnProcess` was never used. No live return, refund, label, or fulfillment mutation occurred. The private dual-source implementation is complete and verified locally on `shopify-live-proof`; private Site deployment remains a separate gate. The CLI helper app has read-only scopes only, and client-credential runtime authorization remains separate from connector authorization.
+Levels 3–4 were not attempted, and `returnProcess` was never used. No live return, refund, label, or fulfillment mutation occurred. The private dual-source implementation is deployed owner-only from `shopify-live-proof`; the CLI helper app has read-only scopes only, and client-credential runtime authorization remains separate from connector authorization.
 
 See the [10x plan](docs/TEN_X_PLAN.md), [current and historical MCP discovery](docs/SHOPIFY_MCP_DISCOVERY.md), [fixture record](docs/SHOPIFY_TEST_FIXTURE.md), and [10x verification](docs/TEN_X_VERIFICATION.md).
 
@@ -63,7 +63,7 @@ npm run build
 
 Vitest covers authentication, request validation, deterministic policy, the five tool contracts, the complete historical-to-current D1 migration chain, workspace isolation, approval, stale and expiry guards, atomic exactly-once apply, reset, audit ordering, and indexes. Playwright invokes the actual registered execute closures and also checks the ordinary keyboard/reflow/reduced-motion/axe path.
 
-Current synthetic proof and environment details are recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). Current Shopify development-store evidence, the 87-test combined suite, and the retained historical gate record are in [docs/TEN_X_VERIFICATION.md](docs/TEN_X_VERIFICATION.md). Private deployment evidence is added only after a deployed smoke passes.
+Current synthetic proof and environment details are recorded in [docs/VERIFICATION.md](docs/VERIFICATION.md). Current Shopify development-store evidence, the 87-test combined suite, private deployment record, and retained historical gate are in [docs/TEN_X_VERIFICATION.md](docs/TEN_X_VERIFICATION.md).
 
 ## Architecture and boundaries
 

@@ -4,7 +4,7 @@
 
 The local synthetic vertical slice, source-aware product behavior, deterministic safety tests, and automated accessibility/browser checks are implemented. Shopify development-store Levels 1–2 are also complete for the allowlisted `aam-returns-test.myshopify.com` store and fictional `AAM-2048` order: the server-only client-credentials adapter reads the order, returnable fulfillments, replacement inventory, and read-only `returnCalculate` result. The adapter has no Shopify write path; staging, page approval, audit, and exactly-once apply remain local `simulated_only` behavior.
 
-The next active gate is private Site deployment and in-app-browser proof. CI, public visibility, license selection, video publication, Devpost submission, and any provider write integration are not claimed complete. This document retains the planned schedule below for delivery context; current executable evidence is recorded in `docs/VERIFICATION.md` and the current Shopify evidence in `docs/TEN_X_VERIFICATION.md`.
+The private Site deployment is complete; the next active gate is the owner-authenticated in-app-browser Shopify workflow proof. CI, public visibility, license selection, video publication, Devpost submission, and any provider write integration are not claimed complete. This document retains the planned schedule below for delivery context; current executable evidence is recorded in `docs/VERIFICATION.md` and the current Shopify evidence in `docs/TEN_X_VERIFICATION.md`.
 
 ## Deadline
 

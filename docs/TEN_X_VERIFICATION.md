@@ -8,7 +8,9 @@ This is the authoritative status for the Shopify conversion on the `shopify-live
 
 Shopify Gate A passed against the `AAM Returns Test` Dev store. The connected store is a Shopify Partner Development store (`partnerDevelopment: true`), on Basic, using USD. The product and order fixture is synthetic and test-only. The highest provider proof achieved is **Level 2 — read-only Shopify order/returnability/calculation proof**. Apply remains a local, simulated D1 workflow; no Shopify mutation was attempted.
 
-Site deployment and production smoke are still pending. This record must not be read as evidence of a public release, real refund, real exchange, label purchase, fulfillment operation, or production Shopify write.
+Private Site version 4 was saved from and deployed at exact source commit `f2d8c94a4e82e126e139bf112995dd8fe5aa958c`. The owner-only page returned HTTP 200, environment revision 1 was attached to the deployment, and the production D1 binding contains the complete 19-table schema including `commerce_source_snapshots`. An owner-authenticated browser load remains the final production Shopify workspace smoke; identity-less API probes were correctly rejected with `UNAUTHORIZED`.
+
+This record must not be read as evidence of a public release, real refund, real exchange, label purchase, fulfillment operation, or production Shopify write.
 
 ### Store Gate A and fixture
 
@@ -57,10 +59,25 @@ The target order contains exactly the three fictional fixture items. No real cus
 | `npm audit --audit-level=high` | Passed at the high threshold; known moderate development-only findings remain below `drizzle-kit` |
 | `git diff --check` | Passed |
 
+### Private deployment evidence
+
+| Item | Verified value |
+| --- | --- |
+| Source branch | `shopify-live-proof` |
+| Deployed commit | `f2d8c94a4e82e126e139bf112995dd8fe5aa958c` |
+| Site version | 4 |
+| Deployment | Succeeded, environment revision 1 |
+| URL | <https://accessible-action-mode-returns.tinatsntx.chatgpt.site/> |
+| Access | Custom owner-only; one owner, no groups, editors, or external visitors |
+| Runtime settings | Five expected key names; client ID and client secret stored as redacted Sites secrets |
+| Temporary credential handoff | Deleted after environment readback |
+| Production page health | HTTP 200 with expected Accessible Action Mode title |
+| Production D1 | `DB` binding, 19 tables, `commerce_source_snapshots` present |
+| Auth boundary | Identity-less Site dispatch cannot create or read a shopper workspace; returns `UNAUTHORIZED` |
+
 ### Pending gates
 
-- Private Site environment configuration, version save, private deployment, and deployed production smoke.
-- Browser smoke against the deployed private Site, including confirmation that Shopify reads remain authoritative and apply remains simulated-only.
+- Owner-authenticated browser smoke against the deployed private Site, including confirmation that Shopify reads remain authoritative and apply remains simulated-only.
 - Levels 3–4 (Shopify mutation or external fulfillment/refund proof) are intentionally not attempted.
 - Public repository/license/access, public Site exposure, video, and Devpost submission remain owner-gated and unclaimed.
 
@@ -88,7 +105,7 @@ Level 1 was not attempted because a real development-store order did not exist i
 | Default branch | `main` |
 | Private Site project | `appgprj_6a919c82225881918367dbd316069230` |
 | Private Site | <https://accessible-action-mode-returns.tinatsntx.chatgpt.site/> |
-| Site version | Version 3, unchanged during this pass |
+| Site version | Version 3, unchanged during the historical 2026-08-28 pass |
 
 The remote tag was dereferenced and the remote fallback/working branches were re-read at the exact baseline commit before documentation work began.
 

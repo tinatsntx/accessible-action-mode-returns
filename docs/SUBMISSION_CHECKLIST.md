@@ -2,7 +2,7 @@
 
 ## Current evidence status
 
-Synthetic execution proof and Shopify live proof are separate. The local synthetic workflow remains the only verified end-to-end execution path. On 2026-08-30, Shopify Levels 1–2 read-only proof passed against the owner-selected `AAM Returns Test` Dev store (`shop.plan.partnerDevelopment = true`) using fictional test order `AAM-2048`. Do not infer deployment, CI, public release, or Level 3–4 proof from this checklist. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md). All public-release owner gates below remain unchecked.
+Synthetic execution proof and Shopify live proof are separate. The synthetic workflow remains the only verified end-to-end execution path. On 2026-08-30, Shopify Levels 1–2 read-only proof passed against the owner-selected `AAM Returns Test` Dev store (`shop.plan.partnerDevelopment = true`) using fictional test order `AAM-2048`, and the dual-source build was deployed to the owner-only private Site. Do not infer CI, public release, or Level 3–4 proof from this checklist. See [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md) and [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md). All public-release owner gates below remain unchecked.
 
 ## Verified Shopify evidence — 2026-08-30
 

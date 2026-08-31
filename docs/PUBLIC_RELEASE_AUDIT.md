@@ -12,7 +12,7 @@ Status: **all public-release owner gates remain closed**.
 | Default branch | `main` |
 | Submission-safe fallback | Protected tag and branch at `1b3665d53c5f2360eb390ef7809f80ab69949a4b` |
 | Shopify work | Private `shopify-live-proof` branch; verified Levels 1–2 read-only proof against AAM Returns Test |
-| Site | Private/owner-only; deployment status intentionally not claimed in this audit |
+| Site | Private/owner-only; version 4 deployed from `f2d8c94a4e82e126e139bf112995dd8fe5aa958c` |
 | License | Not selected or added |
 | Public video | Not created or published |
 | Devpost | Not submitted |
@@ -23,7 +23,7 @@ Status: **all public-release owner gates remain closed**.
 
 The 2026-08-30 proof targets `AAM Returns Test` (`aam-returns-test.myshopify.com`), a Basic Dev store with `shop.plan.partnerDevelopment = true`. The fictional, test-only, paid, fulfilled order `AAM-2048` contains three items: a `$74.00` jacket, `$96.00` stone shoes, and a `$119.00` coffee maker. Read-only `returnableFulfillments` and `returnCalculate` verified the hero result: jacket refund `$74.00`, size-9 shoe exchange at `$0.00`, and coffee-maker keep.
 
-This is Shopify Levels 1–2 read-only proof. Staging and apply use isolated local D1 simulation. No live return, refund, label, fulfillment, exchange, or production merchant mutation occurred, and `returnProcess` was never used. Levels 3–4 remain owner-gated and were not attempted. This audit does not claim CI, deployment, public publication, or Devpost submission.
+This is Shopify Levels 1–2 read-only proof. Staging and apply use isolated local D1 simulation. No live return, refund, label, fulfillment, exchange, or production merchant mutation occurred, and `returnProcess` was never used. Levels 3–4 remain owner-gated and were not attempted. This audit records the owner-only deployment but does not claim CI, public publication, or Devpost submission.
 
 ## Safety and privacy audit
 

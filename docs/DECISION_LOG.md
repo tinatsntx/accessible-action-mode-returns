@@ -176,7 +176,7 @@ Use the re-authorized AAM Returns Test store (`aam-returns-test.myshopify.com`, 
 
 Read-only `returnableFulfillments` and `returnCalculate` established the jacket `$74.00` refund, size-9 shoe exchange at `$0.00`, and coffee-maker keep outcome. This achieves Shopify Levels 1–2. Levels 3–4 were not attempted. `returnProcess` was never used, and no live return, refund, label, or fulfillment mutation occurred.
 
-The dual-source implementation is complete and locally verified on `shopify-live-proof`. The CLI helper app has read-only scopes only; client-credential runtime authorization is a separate path from connector authorization. Private deployment remains a separate evidence gate, and this decision does not authorize a Shopify write.
+The dual-source implementation is complete, locally verified, and deployed owner-only from `shopify-live-proof`. The CLI helper app has read-only scopes only; client-credential runtime authorization is a separate path from connector authorization. This decision does not authorize a Shopify write.
 
 ## Rejected directions
 

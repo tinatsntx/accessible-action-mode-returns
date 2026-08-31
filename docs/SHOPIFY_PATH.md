@@ -4,7 +4,7 @@
 
 **Gate A and Gate B passed for the verified development store.** The connector targets AAM Returns Test (`aam-returns-test.myshopify.com`), a Basic store with `shop.plan.partnerDevelopment = true`. Fictional order `AAM-2048` is test-only, paid, fulfilled, and has exactly three items. Read-only `returnableFulfillments` and `returnCalculate` established the jacket `$74.00` refund, size-9 shoe exchange at `$0.00`, and coffee-maker keep result. Shopify Levels 1–2 are achieved.
 
-Levels 3–4 were not attempted. `returnProcess` was never used, and no live return, refund, label, or fulfillment mutation occurred. The private dual-source implementation is complete and locally verified; the CLI helper app has read-only scopes only, and client-credential runtime authorization remains separate from connector authorization. Private deployment remains a separate gate.
+Levels 3–4 were not attempted. `returnProcess` was never used, and no live return, refund, label, or fulfillment mutation occurred. The private dual-source implementation is locally verified and deployed owner-only; the CLI helper app has read-only scopes only, and client-credential runtime authorization remains separate from connector authorization.
 
 ## Historical gate status — 2026-08-28
 
