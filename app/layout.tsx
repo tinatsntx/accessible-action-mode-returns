@@ -13,6 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://accessible-action-mode-returns.tinatsntx.chatgpt.site'),
   title: 'Accessible Action Mode — Returns & Exchanges',
   description:
     'Describe a complex return once, review one exact plan, and approve only when it is right.',
