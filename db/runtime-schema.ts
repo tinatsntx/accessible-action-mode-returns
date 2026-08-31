@@ -1,3 +1,7 @@
+export const MAX_AUDIT_EVENTS_PER_WORKSPACE = 80;
+export const MAX_DEMO_EVENTS_PER_WORKSPACE = 32;
+export const MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE = 256;
+
 export const runtimeSchemaStatements = [
   `CREATE TABLE IF NOT EXISTS shopper_workspaces (
     workspace_id TEXT PRIMARY KEY NOT NULL,
@@ -178,6 +182,30 @@ export const runtimeSchemaStatements = [
     ON resolution_audit_events (workspace_id, sequence)`,
   `CREATE INDEX IF NOT EXISTS idx_resolution_audit_events_created
     ON resolution_audit_events (workspace_id, created_at)`,
+  `CREATE TRIGGER IF NOT EXISTS resolution_audit_events_retention
+    AFTER INSERT ON resolution_audit_events
+    BEGIN
+      DELETE FROM resolution_audit_events
+      WHERE workspace_id = NEW.workspace_id
+        AND sequence NOT IN (
+          SELECT sequence FROM resolution_audit_events
+          WHERE workspace_id = NEW.workspace_id
+          ORDER BY sequence DESC
+          LIMIT ${MAX_AUDIT_EVENTS_PER_WORKSPACE}
+        );
+    END`,
+  `CREATE TABLE IF NOT EXISTS demo_control_idempotency (
+    workspace_id TEXT NOT NULL,
+    event_key TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, event_key)
+  )`,
+  `CREATE TABLE IF NOT EXISTS demo_control_saturation (
+    workspace_id TEXT PRIMARY KEY NOT NULL,
+    saturated INTEGER NOT NULL DEFAULT 1 CHECK (saturated = 1),
+    created_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS demo_events (
     workspace_id TEXT NOT NULL,
     event_key TEXT NOT NULL,
@@ -185,6 +213,58 @@ export const runtimeSchemaStatements = [
     created_at TEXT NOT NULL,
     PRIMARY KEY (workspace_id, event_key)
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_demo_events_created
+    ON demo_events (workspace_id, created_at)`,
+  `CREATE TRIGGER IF NOT EXISTS demo_events_retention
+    AFTER INSERT ON demo_events
+    BEGIN
+      DELETE FROM demo_events
+      WHERE workspace_id = NEW.workspace_id
+        AND event_key NOT IN (
+          SELECT event_key FROM demo_events
+          WHERE workspace_id = NEW.workspace_id
+          ORDER BY created_at DESC, event_key DESC
+          LIMIT ${MAX_DEMO_EVENTS_PER_WORKSPACE}
+        );
+    END`,
+  `INSERT OR IGNORE INTO demo_control_saturation (workspace_id, saturated, created_at)
+    SELECT workspace_id, 1, MAX(created_at) FROM demo_events
+    GROUP BY workspace_id
+    HAVING COUNT(*) > ${MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE}`,
+  `INSERT OR IGNORE INTO demo_control_idempotency (workspace_id, event_key, event_type, created_at)
+    SELECT candidate.workspace_id, candidate.event_key, candidate.event_type, candidate.created_at
+    FROM demo_events AS candidate
+    WHERE candidate.event_key IN (
+      SELECT retained.event_key FROM demo_events AS retained
+      WHERE retained.workspace_id = candidate.workspace_id
+      ORDER BY retained.created_at DESC, retained.event_key DESC
+      LIMIT ${MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE}
+    )
+      AND NOT EXISTS (
+        SELECT 1 FROM demo_control_idempotency AS known
+        WHERE known.workspace_id = candidate.workspace_id AND known.event_key = candidate.event_key
+      )`,
+  `CREATE TRIGGER IF NOT EXISTS demo_control_idempotency_capacity
+    BEFORE INSERT ON demo_control_idempotency
+    WHEN EXISTS (SELECT 1 FROM demo_control_saturation WHERE workspace_id = NEW.workspace_id)
+      OR (SELECT COUNT(*) FROM demo_control_idempotency WHERE workspace_id = NEW.workspace_id) >= ${MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE}
+    BEGIN
+      SELECT RAISE(ABORT, 'demo_control_idempotency_limit_reached');
+    END`,
+  `DELETE FROM resolution_audit_events
+    WHERE sequence NOT IN (
+      SELECT retained.sequence FROM resolution_audit_events AS retained
+      WHERE retained.workspace_id = resolution_audit_events.workspace_id
+      ORDER BY retained.sequence DESC
+      LIMIT ${MAX_AUDIT_EVENTS_PER_WORKSPACE}
+    )`,
+  `DELETE FROM demo_events
+    WHERE event_key NOT IN (
+      SELECT retained.event_key FROM demo_events AS retained
+      WHERE retained.workspace_id = demo_events.workspace_id
+      ORDER BY retained.created_at DESC, retained.event_key DESC
+      LIMIT ${MAX_DEMO_EVENTS_PER_WORKSPACE}
+    )`,
   `CREATE TABLE IF NOT EXISTS commerce_source_snapshots (
     workspace_id TEXT PRIMARY KEY NOT NULL,
     source_mode TEXT NOT NULL,

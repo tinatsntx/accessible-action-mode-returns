@@ -5,6 +5,8 @@ import {
   SHOPIFY_ADMIN_API_VERSION,
   SHOPIFY_DEMO_DROP_OFF_OPTIONS,
   SHOPIFY_FIXTURE_SKUS,
+  SHOPIFY_HTTP_TIMEOUT_MS,
+  SHOPIFY_MAX_RESPONSE_BYTES,
   SHOPIFY_SOURCE,
   VERIFIED_SHOPIFY_DEVELOPMENT_STORE,
   ShopifyDevelopmentCommerceSource,
@@ -40,6 +42,60 @@ function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: { 'content-type': 'application/json' },
+  });
+}
+
+function streamedJsonResponse(chunks: Uint8Array[], headers: Record<string, string> = {}) {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+}
+
+function cancellableResponse(status: number, hangOnCancel = false, headers: Record<string, string> = {}) {
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull() {
+      return new Promise<void>(() => undefined);
+    },
+    cancel() {
+      cancelled = true;
+      if (hangOnCancel) return new Promise<void>(() => undefined);
+    },
+  });
+  return {
+    response: new Response(body, {
+      status,
+      headers: { 'content-type': 'application/json', ...headers },
+    }),
+    wasCancelled: () => cancelled,
+  };
+}
+
+function delayedJsonResponse(payload: unknown, signal: AbortSignal | undefined, delayMs: number) {
+  return new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve(jsonResponse(payload));
+    }, delayMs);
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      reject(new Error('aborted'));
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -360,6 +416,288 @@ describe('commerce source selection and Shopify development adapter', () => {
     expect(source.kind).toBe('shopify_development');
     expect(source.simulatedOnly).toBe(false);
     expect(source.readOnly).toBe(true);
+  });
+
+  it('rejects a declared oversized Shopify response before parsing it', async () => {
+    const oversized = cancellableResponse(200, false, {
+      'content-length': String(SHOPIFY_MAX_RESPONSE_BYTES + 1),
+    });
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === AUTH_URL) return oversized.response;
+      return jsonResponse({ data: {} });
+    });
+
+    const error = await expectSourceError(sourceWith(fetchImpl).getOrder('AAM-2048'), 'SHOPIFY_AUTH_FAILED');
+
+    expect(error.message).toBe('Shopify authentication returned an unreadable response.');
+    expect(error.message).not.toContain(CLIENT_SECRET);
+    expect(oversized.wasCancelled()).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a response with an invalid Content-Length before parsing it', async () => {
+    const invalid = cancellableResponse(200, false, { 'content-length': 'not-a-length' });
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === AUTH_URL) return invalid.response;
+      return jsonResponse({ data: {} });
+    });
+
+    const error = await expectSourceError(sourceWith(fetchImpl).getOrder('AAM-2048'), 'SHOPIFY_AUTH_FAILED');
+
+    expect(error.message).toBe('Shopify authentication returned an unreadable response.');
+    expect(invalid.wasCancelled()).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a streamed Shopify response after the byte ceiling is exceeded', async () => {
+    const oversizedBody = new Uint8Array(SHOPIFY_MAX_RESPONSE_BYTES + 1);
+    oversizedBody.fill(0x20);
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === AUTH_URL) return streamedJsonResponse([oversizedBody]);
+      return jsonResponse({ data: {} });
+    });
+
+    const error = await expectSourceError(sourceWith(fetchImpl).getOrder('AAM-2048'), 'SHOPIFY_AUTH_FAILED');
+
+    expect(error.message).toBe('Shopify authentication returned an unreadable response.');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts an injected Shopify request when the hard timeout expires', async () => {
+    vi.useFakeTimers();
+    try {
+      let aborted = false;
+      const fetchImpl = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_, reject) => {
+        const onAbort = () => {
+          aborted = true;
+          reject(new Error('aborted'));
+        };
+        if (init?.signal?.aborted) onAbort();
+        else init?.signal?.addEventListener('abort', onAbort, { once: true });
+      }));
+      const pending = sourceWith(fetchImpl).getOrder('AAM-2048');
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      const expectedError = expectSourceError(pending, 'SHOPIFY_AUTH_UNAVAILABLE');
+
+      await vi.advanceTimersByTimeAsync(SHOPIFY_HTTP_TIMEOUT_MS);
+      const error = await expectedError;
+
+      expect(aborted).toBe(true);
+      expect(error.message).toBe('Shopify authentication could not be reached.');
+      expect(error.message).not.toContain(CLIENT_SECRET);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('combines caller abort with the Shopify GraphQL request signal', async () => {
+    const controller = new AbortController();
+    let graphqlAborted = false;
+    const fetchImpl = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === AUTH_URL) return Promise.resolve(jsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 }));
+      return new Promise<Response>((_, reject) => {
+        const onAbort = () => {
+          graphqlAborted = true;
+          reject(new Error('aborted'));
+        };
+        if (init?.signal?.aborted) onAbort();
+        else init?.signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    });
+    const pending = sourceWith(fetchImpl).getOrder('AAM-2048', { signal: controller.signal });
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+
+    controller.abort();
+    const error = await expectSourceError(pending, 'SHOPIFY_UPSTREAM_UNAVAILABLE');
+
+    expect(graphqlAborted).toBe(true);
+    expect(error.message).toBe('Shopify could not be reached.');
+    expect(error.message).not.toContain(ACCESS_TOKEN);
+  });
+
+  it('lets one concurrent caller abort without cancelling shared token acquisition', async () => {
+    let resolveAuth!: (response: Response) => void;
+    const authResponse = new Promise<Response>((resolve) => {
+      resolveAuth = resolve;
+    });
+    let authSignal: AbortSignal | undefined;
+    const fetchImpl = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === AUTH_URL) {
+        authSignal = init?.signal ?? undefined;
+        return authResponse;
+      }
+      const body = JSON.parse(String(init?.body ?? '{}')) as JsonRecord;
+      const query = String(body.query ?? '');
+      if (query.includes('AamReturnsShopGate')) return Promise.resolve(jsonResponse({ data: { shop: { plan: { partnerDevelopment: true } } } }));
+      if (query.includes('AamReturnsFixtureOrder')) return Promise.resolve(jsonResponse({ data: { order: fixtureOrder() } }));
+      return Promise.resolve(jsonResponse({ data: {} }));
+    });
+    const source = sourceWith(fetchImpl);
+    const firstController = new AbortController();
+    const secondController = new AbortController();
+    const first = source.getOrder('AAM-2048', { signal: firstController.signal });
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    const second = source.getOrder('AAM-2048', { signal: secondController.signal });
+    const firstError = expectSourceError(first, 'SHOPIFY_AUTH_UNAVAILABLE');
+
+    firstController.abort();
+    await firstError;
+    expect(authSignal?.aborted).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    resolveAuth(jsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 }));
+    const read = await second;
+
+    expect(read.order.orderId).toBe('AAM-2048');
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects an already-aborted caller without starting Shopify authentication', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const mock = makeMockFetch();
+
+    const error = await expectSourceError(
+      sourceWith(mock.fetchImpl).getOrder('AAM-2048', { signal: controller.signal }),
+      'SHOPIFY_AUTH_UNAVAILABLE',
+    );
+
+    expect(error.message).toBe('Shopify authentication could not be reached.');
+    expect(mock.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('cancels non-success token and GraphQL response bodies before exposing status errors', async () => {
+    const rejectedAuth = cancellableResponse(401);
+    const authFetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === AUTH_URL) return rejectedAuth.response;
+      return jsonResponse({ data: {} });
+    });
+    await expectSourceError(sourceWith(authFetch).getOrder('AAM-2048'), 'SHOPIFY_AUTH_FAILED');
+    expect(rejectedAuth.wasCancelled()).toBe(true);
+
+    const rejectedGraphql = cancellableResponse(503);
+    const graphqlFetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === AUTH_URL) return jsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 });
+      return rejectedGraphql.response;
+    });
+    const error = await expectSourceError(sourceWith(graphqlFetch).getOrder('AAM-2048'), 'SHOPIFY_UPSTREAM_UNAVAILABLE');
+
+    expect(rejectedGraphql.wasCancelled()).toBe(true);
+    expect(error.message).toBe('Shopify rejected the read request.');
+  });
+
+  it('does not wait on a hanging non-success response cancellation', async () => {
+    const rejectedAuth = cancellableResponse(401, true);
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === AUTH_URL) return rejectedAuth.response;
+      return jsonResponse({ data: {} });
+    });
+
+    const error = await expectSourceError(sourceWith(fetchImpl).getOrder('AAM-2048'), 'SHOPIFY_AUTH_FAILED');
+
+    expect(rejectedAuth.wasCancelled()).toBe(true);
+    expect(error.message).toBe('Shopify authentication was rejected.');
+  });
+
+  it('uses one hard deadline for the full multi-request options read', async () => {
+    const fixture = makeMockFetch();
+    const order = await sourceWith(fixture.fetchImpl).getOrder('AAM-2048');
+    vi.useFakeTimers();
+    try {
+      const delayMs = SHOPIFY_HTTP_TIMEOUT_MS - 1_000;
+      let graphqlCalls = 0;
+      const fetchImpl = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === AUTH_URL) return Promise.resolve(jsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 }));
+        graphqlCalls += 1;
+        if (graphqlCalls <= 2) {
+          return delayedJsonResponse({
+            data: { returnableFulfillments: { nodes: returnableFulfillmentNodes() } },
+          }, init?.signal ?? undefined, delayMs);
+        }
+        return Promise.resolve(jsonResponse({ data: {} }));
+      });
+      const pending = sourceWith(fetchImpl).getReturnExchangeOptions(
+        order,
+        [ITEM_IDS.jacket, ITEM_IDS.shoes, ITEM_IDS.coffee],
+      );
+      const expectedError = expectSourceError(pending, 'SHOPIFY_UPSTREAM_UNAVAILABLE');
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      expect(graphqlCalls).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(delayMs);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      expect(graphqlCalls).toBe(2);
+      await vi.advanceTimersByTimeAsync(1_000);
+      const error = await expectedError;
+
+      expect(error.message).toBe('Shopify could not be reached.');
+      expect(graphqlCalls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses one hard deadline across authentication and all getOrder reads', async () => {
+    vi.useFakeTimers();
+    try {
+      const delayMs = SHOPIFY_HTTP_TIMEOUT_MS - 7_000;
+      let graphqlCalls = 0;
+      const fetchImpl = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === AUTH_URL) {
+          return delayedJsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 }, init?.signal ?? undefined, delayMs);
+        }
+        graphqlCalls += 1;
+        return delayedJsonResponse({
+          data: graphqlCalls === 1
+            ? { shop: { plan: { partnerDevelopment: true } } }
+            : { order: fixtureOrder() },
+        }, init?.signal ?? undefined, delayMs);
+      });
+      const pending = sourceWith(fetchImpl).getOrder('AAM-2048');
+      const expectedError = expectSourceError(pending, 'SHOPIFY_UPSTREAM_UNAVAILABLE');
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(delayMs);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      expect(graphqlCalls).toBe(1);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(SHOPIFY_HTTP_TIMEOUT_MS - delayMs);
+      const error = await expectedError;
+
+      expect(error.message).toBe('Shopify could not be reached.');
+      expect(graphqlCalls).toBe(1);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('maps a timeout during streamed Shopify body reading to a safe upstream error', async () => {
+    const hanging = cancellableResponse(200);
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === AUTH_URL) return jsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 });
+      return hanging.response;
+    });
+    vi.useFakeTimers();
+    try {
+      const pending = sourceWith(fetchImpl).getOrder('AAM-2048');
+      const expectedError = expectSourceError(pending, 'SHOPIFY_UPSTREAM_UNAVAILABLE');
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(SHOPIFY_HTTP_TIMEOUT_MS);
+      const error = await expectedError;
+
+      expect(hanging.wasCancelled()).toBe(true);
+      expect(error.message).toBe('Shopify could not be reached.');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('maps only the exact fictional AAM-2048 order, products, prices, and tags', async () => {

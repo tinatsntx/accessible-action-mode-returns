@@ -228,7 +228,31 @@ export const demoEvents = sqliteTable(
     eventType: text('event_type').notNull(),
     createdAt: text('created_at').notNull(),
   },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.eventKey] }),
+    index('idx_demo_events_created').on(table.workspaceId, table.createdAt),
+  ],
+);
+
+export const demoControlIdempotency = sqliteTable(
+  'demo_control_idempotency',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    eventKey: text('event_key').notNull(),
+    eventType: text('event_type').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
   (table) => [primaryKey({ columns: [table.workspaceId, table.eventKey] })],
+);
+
+export const demoControlSaturation = sqliteTable(
+  'demo_control_saturation',
+  {
+    workspaceId: text('workspace_id').primaryKey(),
+    saturated: integer('saturated').notNull().default(1),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [check('demo_control_saturation_check', sql`${table.saturated} = 1`)],
 );
 
 export const commerceSourceSnapshots = sqliteTable(

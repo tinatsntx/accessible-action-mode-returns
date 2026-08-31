@@ -36,14 +36,18 @@ export function orderVersion(value: unknown, field = 'expectedOrderVersion') {
   const version = requiredString(value, field, 40);
   const match = /^order-v([1-9]\d*)$/.exec(version);
   if (!match) invalid(`${field} must use the order-vN format.`);
-  return Number(match[1]);
+  const parsed = Number(match[1]);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) invalid(`${field} must use a safe positive order-vN version.`);
+  return parsed;
 }
 
 export function planVersion(value: unknown, field = 'expectedPlanVersion') {
   const version = requiredString(value, field, 40);
   const match = /^plan-v([1-9]\d*)$/.exec(version);
   if (!match) invalid(`${field} must use the plan-vN format.`);
-  return Number(match[1]);
+  const parsed = Number(match[1]);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) invalid(`${field} must use a safe positive plan-vN version.`);
+  return parsed;
 }
 
 export function idempotencyKey(value: unknown) {

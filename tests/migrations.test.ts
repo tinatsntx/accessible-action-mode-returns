@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Principal, ResolutionIntent } from '../lib/contracts';
+import { MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE } from '../db/runtime-schema';
 import { ITEM_IDS, POLICY_VERSION, SYNTHETIC_ORDER_ID } from '../lib/policy';
 
 const testState = vi.hoisted(() => ({ db: undefined as D1Database | undefined }));
@@ -21,6 +22,8 @@ const migrationFiles = [
   '0003_steep_swarm.sql',
   '0004_accessible_action_mode_returns.sql',
   '0005_brave_sprite.sql',
+  '0006_colossal_starjammers.sql',
+  '0007_classy_charles_xavier.sql',
 ] as const;
 
 function migrationStatements(file: (typeof migrationFiles)[number]) {
@@ -68,6 +71,39 @@ describe('D1 migration chain', () => {
               'legacy_fixture', '{}', '2026-08-28T14:59:00.000Z')`)
           .run();
       }
+      if (migrationIndex === 5) {
+        await testState.db
+          .prepare(`WITH RECURSIVE numbers(n) AS (
+              SELECT 1
+              UNION ALL
+              SELECT n + 1 FROM numbers WHERE n < 81
+            )
+            INSERT INTO resolution_audit_events
+              (workspace_id, event_id, sequence, event_type, tool_name, resource_type, resource_id,
+                actor_id, outcome, details_json, created_at)
+            SELECT 'legacy-overflow', 'legacy-audit-' || printf('%03d', n), n, 'legacy_audit', NULL,
+              'order', 'AAM-2048', 'legacy-actor', 'success', '{}',
+              datetime('2026-08-28 15:00:00', '+' || n || ' seconds') || '.000Z'
+            FROM numbers`)
+          .run();
+        await testState.db
+          .prepare(`WITH RECURSIVE numbers(n) AS (
+              SELECT 0
+              UNION ALL
+              SELECT n + 1 FROM numbers WHERE n < 299
+            )
+            INSERT INTO demo_events (workspace_id, event_key, event_type, created_at)
+            SELECT 'legacy-overflow',
+              CASE n
+                WHEN 0 THEN 'reset:legacy-pruned'
+                WHEN 299 THEN 'reset:legacy-preserved'
+                ELSE 'legacy-demo-' || printf('%03d', n)
+              END,
+              'legacy_demo',
+              datetime('2026-08-28 15:00:00', '+' || n || ' seconds') || '.000Z'
+            FROM numbers`)
+          .run();
+      }
     }
   }, 30_000);
 
@@ -99,6 +135,8 @@ describe('D1 migration chain', () => {
       'resolution_actions',
       'resolution_executions',
       'resolution_audit_events',
+      'demo_control_idempotency',
+      'demo_control_saturation',
       'demo_events',
       'commerce_source_snapshots',
     ]));
@@ -106,6 +144,59 @@ describe('D1 migration chain', () => {
       .prepare(`SELECT event_type FROM audit_events WHERE id = 'legacy-sentinel'`)
       .first<{ event_type: string }>();
     expect(legacySentinel?.event_type).toBe('legacy_sentinel');
+
+    const overflowAuditCount = await testState.db!
+      .prepare('SELECT COUNT(*) AS count FROM resolution_audit_events WHERE workspace_id = ?')
+      .bind('legacy-overflow')
+      .first<{ count: number }>();
+    const overflowAuditRange = await testState.db!
+      .prepare('SELECT MIN(sequence) AS minimum, MAX(sequence) AS maximum FROM resolution_audit_events WHERE workspace_id = ?')
+      .bind('legacy-overflow')
+      .first<{ minimum: number; maximum: number }>();
+    expect(Number(overflowAuditCount?.count)).toBe(80);
+    expect(overflowAuditRange).toMatchObject({ minimum: 2, maximum: 81 });
+
+    const overflowDemoCount = await testState.db!
+      .prepare('SELECT COUNT(*) AS count FROM demo_events WHERE workspace_id = ?')
+      .bind('legacy-overflow')
+      .first<{ count: number }>();
+    const overflowControlCount = await testState.db!
+      .prepare('SELECT COUNT(*) AS count FROM demo_control_idempotency WHERE workspace_id = ?')
+      .bind('legacy-overflow')
+      .first<{ count: number }>();
+    const overflowSaturation = await testState.db!
+      .prepare('SELECT workspace_id FROM demo_control_saturation WHERE workspace_id = ?')
+      .bind('legacy-overflow')
+      .first<{ workspace_id: string }>();
+    const preservedControl = await testState.db!
+      .prepare("SELECT event_key FROM demo_control_idempotency WHERE workspace_id = ? AND event_key = 'reset:legacy-preserved'")
+      .bind('legacy-overflow')
+      .first<{ event_key: string }>();
+    const prunedControl = await testState.db!
+      .prepare("SELECT event_key FROM demo_control_idempotency WHERE workspace_id = ? AND event_key = 'reset:legacy-pruned'")
+      .bind('legacy-overflow')
+      .first<{ event_key: string }>();
+    expect(Number(overflowDemoCount?.count)).toBe(32);
+    expect(Number(overflowControlCount?.count)).toBe(MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE);
+    expect(overflowSaturation?.workspace_id).toBe('legacy-overflow');
+    expect(preservedControl?.event_key).toBe('reset:legacy-preserved');
+    expect(prunedControl).toBeNull();
+
+    const overflowActor: Principal = {
+      id: 'legacy-overflow',
+      displayName: 'Legacy Overflow Shopper',
+      localDevelopment: true,
+    };
+    const preservedReplay = await repository.resetDemoWorkspace(overflowActor, {
+      idempotencyKey: 'legacy-preserved',
+    }, { now: new Date('2026-08-28T15:10:00.000Z') });
+    expect(preservedReplay).toMatchObject({ reset: true, repeated: true });
+    await expect(repository.resetDemoWorkspace(overflowActor, {
+      idempotencyKey: 'legacy-pruned',
+    }, { now: new Date('2026-08-28T15:10:01.000Z') })).rejects.toMatchObject({
+      code: 'DEMO_CONTROL_LIMIT_REACHED',
+      status: 429,
+    });
 
     const actor: Principal = {
       id: 'migration-chain-shopper',
@@ -177,5 +268,5 @@ describe('D1 migration chain', () => {
         WHERE event_type IN ('resolution_plan_staged', 'resolution_plan_approved', 'resolution_applied')`)
       .first<{ count: number }>();
     expect(Number(workflowAuditCount?.count)).toBe(3);
-  });
+  }, 60_000);
 });

@@ -67,6 +67,15 @@ describe('API request boundaries', () => {
     ])).toHaveLength(1);
   });
 
+  it('rejects unsafe order and plan version numbers', () => {
+    expect(() => orderVersion('order-v9007199254740992')).toThrowError(
+      expect.objectContaining({ code: 'INVALID_INPUT', status: 400 }),
+    );
+    expect(() => planVersion('plan-v9007199254740992')).toThrowError(
+      expect.objectContaining({ code: 'INVALID_INPUT', status: 400 }),
+    );
+  });
+
   it.each([
     () => orderVersion('1'),
     () => planVersion('plan-v0'),

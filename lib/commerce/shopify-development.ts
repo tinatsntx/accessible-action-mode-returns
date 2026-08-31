@@ -27,6 +27,10 @@ export const VERIFIED_SHOPIFY_DEVELOPMENT_STORE = 'aam-returns-test.myshopify.co
 export const SHOPIFY_FIXTURE_ORDER_ID = 'AAM-2048' as const;
 export const SHOPIFY_FIXTURE_TAG = 'aam-test-fixture' as const;
 export const SHOPIFY_ADMIN_POLICY_VERSION = `shopify-admin-${SHOPIFY_ADMIN_API_VERSION}` as const;
+/** Bound every Shopify request, including streaming the response body. */
+export const SHOPIFY_HTTP_TIMEOUT_MS = 15_000 as const;
+/** The fixed fixture is small; reject larger upstream JSON before parsing it. */
+export const SHOPIFY_MAX_RESPONSE_BYTES = 1_048_576 as const;
 /** Shopify does not expose the merchant's deadline/drop-off policy through
  * the read fields used here. The adapter therefore labels its tiny local
  * demo policy explicitly instead of presenting it as Shopify-authored. */
@@ -150,6 +154,193 @@ type ReturnableSnapshot = {
   byLineItemId: Map<string, ReturnableLine[]>;
   itemReferences: Record<string, CommerceItemReference>;
 };
+
+class ShopifyResponseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ShopifyResponseError';
+  }
+}
+
+class ShopifyRequestInterruptedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ShopifyRequestInterruptedError';
+  }
+}
+
+class ShopifyHttpStatusError extends Error {
+  constructor(readonly status: number) {
+    super('Shopify returned a non-success HTTP status.');
+    this.name = 'ShopifyHttpStatusError';
+  }
+}
+
+type DeadlineOperation<T> = (signal: AbortSignal) => Promise<T>;
+const operationDeadlineSignals = new WeakSet<AbortSignal>();
+
+/**
+ * Combine the caller's cancellation with a hard deadline and keep that
+ * deadline active while the response body is being consumed. The operation
+ * is raced as well as signalled so a non-compliant injected fetch cannot hang
+ * a request forever.
+ */
+function withShopifyRequestDeadline<T>(callerSignal: AbortSignal | undefined, operation: DeadlineOperation<T>): Promise<T> {
+  const controller = new AbortController();
+  let settled = false;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let rejectCallerAbort!: (reason?: unknown) => void;
+  const callerAbort = new Promise<never>((_, reject) => {
+    rejectCallerAbort = reject;
+  });
+  const abort = () => {
+    if (settled) return;
+    controller.abort();
+    queueMicrotask(() => rejectCallerAbort(new ShopifyRequestInterruptedError('Shopify request was aborted.')));
+  };
+  if (callerSignal) {
+    if (callerSignal.aborted) abort();
+    else callerSignal.addEventListener('abort', abort, { once: true });
+  }
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      if (settled) return;
+      controller.abort();
+      queueMicrotask(() => reject(new ShopifyRequestInterruptedError('Shopify request timed out.')));
+    }, SHOPIFY_HTTP_TIMEOUT_MS);
+  });
+  const operationPromise = controller.signal.aborted
+    ? Promise.reject(new ShopifyRequestInterruptedError('Shopify request was aborted.'))
+    : Promise.resolve().then(() => operation(controller.signal));
+  return Promise.race([operationPromise, callerAbort, timeout]).finally(() => {
+    settled = true;
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+    callerSignal?.removeEventListener('abort', abort);
+  });
+}
+
+function withShopifyOperationDeadline<T>(callerSignal: AbortSignal | undefined, operation: DeadlineOperation<T>): Promise<T> {
+  return withShopifyRequestDeadline(callerSignal, (operationSignal) => {
+    operationDeadlineSignals.add(operationSignal);
+    return operation(operationSignal);
+  });
+}
+
+function waitForCallerAbort<T>(promise: Promise<T>, callerSignal?: AbortSignal): Promise<T> {
+  if (!callerSignal) return promise;
+  if (callerSignal.aborted) return Promise.reject(new ShopifyRequestInterruptedError('Shopify request was aborted.'));
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => callerSignal.removeEventListener('abort', onAbort);
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new ShopifyRequestInterruptedError('Shopify request was aborted.'));
+    };
+    callerSignal.addEventListener('abort', onAbort, { once: true });
+    promise.then((value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    }, (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    });
+  });
+}
+
+function readWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new ShopifyRequestInterruptedError('Shopify response reading was aborted.'));
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(new ShopifyRequestInterruptedError('Shopify response reading was aborted.'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then((value) => {
+      cleanup();
+      resolve(value);
+    }, (error: unknown) => {
+      cleanup();
+      reject(error);
+    });
+  });
+}
+
+async function readJsonResponse(response: Response, signal: AbortSignal): Promise<unknown> {
+  const contentLength = response.headers.get('content-length');
+  if (contentLength !== null) {
+    const declaredLength = contentLength.trim();
+    if (!/^\d+$/.test(declaredLength)) {
+      cancelResponseBody(response);
+      throw new ShopifyResponseError('Shopify returned an invalid response length.');
+    }
+    if (BigInt(declaredLength) > BigInt(SHOPIFY_MAX_RESPONSE_BYTES)) {
+      cancelResponseBody(response);
+      throw new ShopifyResponseError('Shopify response exceeded the maximum allowed size.');
+    }
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new ShopifyResponseError('Shopify returned no response body.');
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const chunk = await readWithAbort(reader.read(), signal);
+      if (chunk.done) break;
+      if (!chunk.value) throw new ShopifyResponseError('Shopify returned an invalid response body.');
+      totalBytes += chunk.value.byteLength;
+      if (totalBytes > SHOPIFY_MAX_RESPONSE_BYTES) {
+        throw new ShopifyResponseError('Shopify response exceeded the maximum allowed size.');
+      }
+      chunks.push(chunk.value);
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new ShopifyResponseError('Shopify returned an unreadable response.');
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ShopifyResponseError('Shopify returned an unreadable response.');
+  }
+}
+
+function cancelResponseBody(response: Response): void {
+  const reader = response.body?.getReader();
+  if (!reader) return;
+  try {
+    // Do not await an untrusted upstream stream's cancellation promise. The
+    // request deadline still bounds the surrounding operation, while the
+    // reader is released immediately after cancellation is requested.
+    void reader.cancel().catch(() => undefined);
+  } catch {
+    // The status error remains the only error exposed to the caller.
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 const FIXTURE_ITEMS = [
   {
@@ -520,34 +711,38 @@ class ShopifyAdminGraphqlClient {
     this.tokenEndpoint = `https://${storeDomain}/admin/oauth/access_token`;
   }
 
-  private async requestAccessToken(signal?: AbortSignal): Promise<string> {
-    let response: Response;
-    try {
-      const body = new URLSearchParams({
-        grant_type: 'client_credentials',
-        client_id: this.clientId,
-        client_secret: this.clientSecret,
-      });
-      response = await this.fetchImpl(this.tokenEndpoint, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          'accept': 'application/json',
-        },
-        body,
-        signal,
-      });
-    } catch {
-      throw new CommerceSourceError('SHOPIFY_AUTH_UNAVAILABLE', 'Shopify authentication could not be reached.', { retryable: true });
-    }
-    if (!response.ok) {
-      throw new CommerceSourceError('SHOPIFY_AUTH_FAILED', 'Shopify authentication was rejected.', { retryable: response.status >= 500 });
-    }
+  private async requestAccessToken(): Promise<string> {
     let payload: unknown;
     try {
-      payload = await response.json();
-    } catch {
-      throw new CommerceSourceError('SHOPIFY_AUTH_FAILED', 'Shopify authentication returned an unreadable response.');
+      payload = await withShopifyRequestDeadline(undefined, async (requestSignal) => {
+        const body = new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: this.clientId,
+          client_secret: this.clientSecret,
+        });
+        const response = await this.fetchImpl(this.tokenEndpoint, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            'accept': 'application/json',
+          },
+          body,
+          signal: requestSignal,
+        });
+        if (!response.ok) {
+          cancelResponseBody(response);
+          throw new ShopifyHttpStatusError(response.status);
+        }
+        return readJsonResponse(response, requestSignal);
+      });
+    } catch (error) {
+      if (error instanceof ShopifyHttpStatusError) {
+        throw new CommerceSourceError('SHOPIFY_AUTH_FAILED', 'Shopify authentication was rejected.', { retryable: error.status >= 500 });
+      }
+      if (error instanceof ShopifyResponseError) {
+        throw new CommerceSourceError('SHOPIFY_AUTH_FAILED', 'Shopify authentication returned an unreadable response.');
+      }
+      throw new CommerceSourceError('SHOPIFY_AUTH_UNAVAILABLE', 'Shopify authentication could not be reached.', { retryable: true });
     }
     if (!isRecord(payload)) {
       throw new CommerceSourceError('SHOPIFY_AUTH_FAILED', 'Shopify authentication returned no access token.');
@@ -564,41 +759,68 @@ class ShopifyAdminGraphqlClient {
   }
 
   private async getAccessToken(signal?: AbortSignal): Promise<string> {
+    if (signal?.aborted) {
+      throw new CommerceSourceError('SHOPIFY_AUTH_UNAVAILABLE', 'Shopify authentication could not be reached.', { retryable: true });
+    }
     if (this.accessToken && Date.now() < this.accessTokenExpiresAt - 60_000) return this.accessToken;
-    if (this.accessTokenPromise) return this.accessTokenPromise;
-    const pending = this.requestAccessToken(signal);
-    const shared = pending.finally(() => {
-      if (this.accessTokenPromise === shared) this.accessTokenPromise = null;
-    });
-    this.accessTokenPromise = shared;
-    return shared;
+    const shared = this.accessTokenPromise ?? (() => {
+      const pending = this.requestAccessToken();
+      const next = pending.finally(() => {
+        if (this.accessTokenPromise === next) this.accessTokenPromise = null;
+      });
+      // A caller may abort before the shared request settles. Keep its
+      // rejection handled while allowing later callers to subscribe safely.
+      void next.catch(() => undefined);
+      this.accessTokenPromise = next;
+      return next;
+    })();
+    try {
+      return await waitForCallerAbort(shared, signal);
+    } catch (error) {
+      if (error instanceof ShopifyRequestInterruptedError) {
+        throw new CommerceSourceError('SHOPIFY_AUTH_UNAVAILABLE', 'Shopify authentication could not be reached.', { retryable: true });
+      }
+      throw error;
+    }
+  }
+
+  hasAccessToken() {
+    return this.accessToken !== null && Date.now() < this.accessTokenExpiresAt;
   }
 
   async query<T>(query: string, variables: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const accessToken = await this.getAccessToken(signal);
-    let response: Response;
-    try {
-      response = await this.fetchImpl(this.endpoint, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'accept': 'application/json',
-          'x-shopify-access-token': accessToken,
-        },
-        body: JSON.stringify({ query, variables }),
-        signal,
-      });
-    } catch {
-      throw new CommerceSourceError('SHOPIFY_UPSTREAM_UNAVAILABLE', 'Shopify could not be reached.', { retryable: true });
-    }
-    if (!response.ok) {
-      throw new CommerceSourceError('SHOPIFY_UPSTREAM_UNAVAILABLE', 'Shopify rejected the read request.', { retryable: response.status >= 500 });
-    }
     let payload: unknown;
     try {
-      payload = await response.json();
-    } catch {
-      throw new CommerceSourceError('SHOPIFY_DATA_UNAVAILABLE', 'Shopify returned an unreadable response.', { retryable: true });
+      const request = async (requestSignal: AbortSignal) => {
+        const response = await this.fetchImpl(this.endpoint, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'accept': 'application/json',
+            'x-shopify-access-token': accessToken,
+          },
+          body: JSON.stringify({ query, variables }),
+          signal: requestSignal,
+        });
+        if (!response.ok) {
+          cancelResponseBody(response);
+          throw new ShopifyHttpStatusError(response.status);
+        }
+        return readJsonResponse(response, requestSignal);
+      };
+      const operationBound = signal !== undefined && operationDeadlineSignals.has(signal);
+      payload = operationBound
+        ? await request(signal)
+        : await withShopifyRequestDeadline(signal, request);
+    } catch (error) {
+      if (error instanceof ShopifyHttpStatusError) {
+        throw new CommerceSourceError('SHOPIFY_UPSTREAM_UNAVAILABLE', 'Shopify rejected the read request.', { retryable: error.status >= 500 });
+      }
+      if (error instanceof ShopifyResponseError) {
+        throw new CommerceSourceError('SHOPIFY_DATA_UNAVAILABLE', 'Shopify returned an unreadable response.', { retryable: true });
+      }
+      throw new CommerceSourceError('SHOPIFY_UPSTREAM_UNAVAILABLE', 'Shopify could not be reached.', { retryable: true });
     }
     if (!isRecord(payload)) {
       throw new CommerceSourceError('SHOPIFY_DATA_UNAVAILABLE', 'Shopify returned an invalid response envelope.');
@@ -698,7 +920,23 @@ export class ShopifyDevelopmentCommerceSource implements CommerceSource {
     if (orderId !== SHOPIFY_FIXTURE_ORDER_ID) {
       throw new CommerceSourceError('ORDER_NOT_FOUND', 'The verified Shopify development fixture was not found.');
     }
-    return this.readFixtureOrder(context);
+    if (context?.signal?.aborted) {
+      throw new CommerceSourceError('SHOPIFY_AUTH_UNAVAILABLE', 'Shopify authentication could not be reached.', { retryable: true });
+    }
+    try {
+      return await withShopifyOperationDeadline(context?.signal, (operationSignal) => this.readFixtureOrder({
+        now: context?.now,
+        signal: operationSignal,
+      }));
+    } catch (error) {
+      if (error instanceof ShopifyRequestInterruptedError) {
+        const code = this.client.hasAccessToken() ? 'SHOPIFY_UPSTREAM_UNAVAILABLE' : 'SHOPIFY_AUTH_UNAVAILABLE';
+        throw new CommerceSourceError(code, code === 'SHOPIFY_AUTH_UNAVAILABLE'
+          ? 'Shopify authentication could not be reached.'
+          : 'Shopify could not be reached.', { retryable: true });
+      }
+      throw error;
+    }
   }
 
   private async readReturnable(order: CommerceOrderRead, context?: CommerceSourceContext): Promise<ReturnableSnapshot> {
@@ -760,6 +998,25 @@ export class ShopifyDevelopmentCommerceSource implements CommerceSource {
   }
 
   async getReturnExchangeOptions(
+    order: CommerceOrderRead,
+    itemIds: readonly string[],
+    context?: CommerceSourceContext,
+  ): Promise<CommerceOptionsRead> {
+    try {
+      return await withShopifyOperationDeadline(context?.signal, (operationSignal) => this.getReturnExchangeOptionsWithinOperation(
+        order,
+        itemIds,
+        { now: context?.now, signal: operationSignal },
+      ));
+    } catch (error) {
+      if (error instanceof ShopifyRequestInterruptedError) {
+        throw new CommerceSourceError('SHOPIFY_UPSTREAM_UNAVAILABLE', 'Shopify could not be reached.', { retryable: true });
+      }
+      throw error;
+    }
+  }
+
+  private async getReturnExchangeOptionsWithinOperation(
     order: CommerceOrderRead,
     itemIds: readonly string[],
     context?: CommerceSourceContext,

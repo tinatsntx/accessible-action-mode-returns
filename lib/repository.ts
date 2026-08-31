@@ -1,5 +1,8 @@
 import { getD1 } from '@/db';
-import { runtimeSchemaStatements } from '@/db/runtime-schema';
+import {
+  MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE,
+  runtimeSchemaStatements,
+} from '@/db/runtime-schema';
 import type {
   AppliedResolution,
   AuditEvent,
@@ -175,6 +178,7 @@ type AuditInput = {
 };
 
 const MAX_PLANS_PER_WORKSPACE = 64;
+const COMMERCE_READ_CACHE_TTL_MS = 5_000;
 const RETURN_DEADLINE = '2026-09-30T23:59:59.000Z';
 const POLICY_RULES_JSON = JSON.stringify({
   syntheticOnly: true,
@@ -184,6 +188,61 @@ const POLICY_RULES_JSON = JSON.stringify({
   returnDeadline: RETURN_DEADLINE,
 });
 const schemaReady = new WeakMap<object, Promise<void>>();
+
+type CommerceReadBundle = {
+  order: CommerceOrderRead;
+  options: CommerceOptionsRead;
+};
+
+type CommerceReadCache = {
+  value?: CommerceReadBundle;
+  pending?: Promise<CommerceReadBundle>;
+  expiresAt: number;
+  evaluatedAt: number;
+};
+
+type ConfiguredCommerceSourceCache = {
+  configurationKey: string;
+  fetchIdentity: unknown;
+  source: CommerceSource;
+  reads: CommerceReadCache | null;
+};
+
+let configuredSourceCache: ConfiguredCommerceSourceCache | null = null;
+
+function commerceConfigurationKey() {
+  const keys = [
+    'AAM_COMMERCE_SOURCE',
+    'SHOPIFY_SHOP',
+    'SHOPIFY_CLIENT_ID',
+    'SHOPIFY_CLIENT_SECRET',
+    'SHOPIFY_ORDER_ID',
+  ] as const;
+  const environment = typeof process !== 'undefined' && process.env ? process.env : undefined;
+  return JSON.stringify(keys.map((key) => [key, environment?.[key] ?? null]));
+}
+
+function globalFetchIdentity() {
+  return typeof globalThis.fetch === 'function' ? globalThis.fetch : null;
+}
+
+function relevantDeadlineTimes(bundle: CommerceReadBundle) {
+  const deadlines = [
+    ...bundle.order.order.items.map((item) => item.returnDeadline),
+    ...bundle.options.options.optionsByItem.map((item) => item.deadline),
+  ];
+  return [...new Set(deadlines)]
+    .map((deadline) => new Date(deadline).getTime())
+    .filter((deadline) => Number.isFinite(deadline));
+}
+
+function cacheDeadlineSafe(cache: CommerceReadCache, bundle: CommerceReadBundle, requestedAt: number) {
+  return relevantDeadlineTimes(bundle).every((deadline) => (
+    cache.evaluatedAt < deadline
+  ) === (
+    requestedAt < deadline
+  ));
+}
 
 function sourceErrorWorkflow(error: CommerceSourceError, resourceId?: string) {
   const status = error.code === 'ORDER_NOT_FOUND' ? 404
@@ -205,10 +264,64 @@ function sourceErrorWorkflow(error: CommerceSourceError, resourceId?: string) {
 }
 
 async function configuredCommerceSource(): Promise<CommerceSource> {
+  const configurationKey = commerceConfigurationKey();
+  const fetchIdentity = globalFetchIdentity();
+  if (configuredSourceCache
+    && configuredSourceCache.configurationKey === configurationKey
+    && configuredSourceCache.fetchIdentity === fetchIdentity) {
+    return configuredSourceCache.source;
+  }
   try {
-    return createCommerceSource();
+    const source = createCommerceSource();
+    configuredSourceCache = { configurationKey, fetchIdentity, source, reads: null };
+    return source;
   } catch (error) {
     if (error instanceof CommerceSourceError) throw sourceErrorWorkflow(error);
+    throw error;
+  }
+}
+
+async function cachedCommerceRead(source: CommerceSource, now: Date): Promise<CommerceReadBundle> {
+  const cache = configuredSourceCache;
+  if (!cache || cache.source !== source) {
+    throw new Error('The configured commerce source cache was invalidated before its read started.');
+  }
+  const currentTime = Date.now();
+  const requestedAt = now.getTime();
+  const reads = cache.reads;
+  if (reads?.value && reads.expiresAt > currentTime && cacheDeadlineSafe(reads, reads.value, requestedAt)) {
+    return reads.value;
+  }
+  if (reads?.pending) {
+    const value = await reads.pending;
+    if (cache.reads === reads && cacheDeadlineSafe(reads, value, requestedAt)) return value;
+    if (cache.reads === reads) cache.reads = null;
+    return cachedCommerceRead(source, now);
+  }
+  if (reads && cache.reads === reads) cache.reads = null;
+
+  const pending = (async () => {
+    const order = await source.getOrder(SYNTHETIC_ORDER_ID, { now });
+    if (order.order.orderId !== SYNTHETIC_ORDER_ID || order.provider.fixtureVerified !== true) {
+      throw new CommerceSourceError('SHOPIFY_FIXTURE_REJECTED', 'The configured commerce source did not return the verified AAM-2048 fixture.');
+    }
+    const options = await source.getReturnExchangeOptions(
+      order,
+      order.order.items.map((item) => item.itemId),
+      { now },
+    );
+    return { order, options };
+  })();
+  const entry: CommerceReadCache = { pending, expiresAt: 0, evaluatedAt: requestedAt };
+  cache.reads = entry;
+  try {
+    const value = await pending;
+    if (cache.reads === entry) {
+      cache.reads = { value, expiresAt: Date.now() + COMMERCE_READ_CACHE_TTL_MS, evaluatedAt: requestedAt };
+    }
+    return value;
+  } catch (error) {
+    if (cache.reads === entry) cache.reads = null;
     throw error;
   }
 }
@@ -389,7 +502,7 @@ async function sourceStateFromDb(db: D1Database, workspaceId: string, order: Ord
   if (!snapshot) {
     if (order.source.mode !== 'synthetic') {
       throw new WorkflowError(500, 'DATA_INTEGRITY_ERROR', 'The Shopify development source snapshot is unavailable.', {
-        requiredAction: 'Refresh the private Site after the Shopify source is synchronized.',
+        requiredAction: 'Refresh the hosted Site after the Shopify source is synchronized.',
       });
     }
     return {
@@ -408,7 +521,7 @@ async function sourceStateFromDb(db: D1Database, workspaceId: string, order: Ord
   const source = sourceIndicator(snapshot.source_mode);
   if (snapshot.source_mode !== order.source.mode) {
     throw new WorkflowError(409, 'UNAUTHORIZED', 'The commerce source does not belong to this authenticated workspace.', {
-      requiredAction: 'Open the private Site with the matching authenticated workspace.',
+      requiredAction: 'Open the hosted Site with the matching authenticated workspace.',
     });
   }
   if (snapshot.fixture_verified !== 1) {
@@ -464,6 +577,16 @@ async function nextAuditSequence(db: D1Database, workspaceId: string, count = 1)
   return Number(row.first_sequence);
 }
 
+const SAFE_AUDIT_RESOURCE_ID = /^[A-Za-z0-9:_-]+$/;
+
+function canonicalAuditResourceId(value: string | null | undefined) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  return normalized.length > 0 && normalized.length <= 80 && SAFE_AUDIT_RESOURCE_ID.test(normalized)
+    ? normalized
+    : null;
+}
+
 function auditStatement(db: D1Database, workspaceId: string, sequence: number, input: AuditInput) {
   const eventId = crypto.randomUUID();
   return {
@@ -511,6 +634,37 @@ function mutationGuard(
 
 function isMutationGuardFailure(error: unknown) {
   return error instanceof Error && /workflow_mutation_guards_passed_check|CHECK constraint failed/i.test(error.message);
+}
+
+function isDemoControlLimitFailure(error: unknown) {
+  return error instanceof Error && /demo_control_idempotency_limit_reached/i.test(error.message);
+}
+
+function demoControlLimitError() {
+  return new WorkflowError(429, 'DEMO_CONTROL_LIMIT_REACHED', 'This synthetic workspace reached its control idempotency limit.', {
+    requiredAction: 'Use a new authenticated synthetic workspace for another control run.',
+  });
+}
+
+async function demoControlCapacity(db: D1Database, workspaceId: string) {
+  return db
+    .prepare(`SELECT COUNT(*) AS count,
+        EXISTS (SELECT 1 FROM demo_control_saturation WHERE workspace_id = ?) AS saturated
+      FROM demo_control_idempotency WHERE workspace_id = ?`)
+    .bind(workspaceId, workspaceId)
+    .first<{ count: number; saturated: number }>();
+}
+
+function demoControlCapacityReached(capacity: { count: number; saturated: number } | null | undefined) {
+  return Number(capacity?.count ?? 0) >= MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE
+    || Number(capacity?.saturated ?? 0) === 1;
+}
+
+async function existingDemoControlKey(db: D1Database, workspaceId: string, eventKey: string) {
+  return db
+    .prepare('SELECT event_key FROM demo_control_idempotency WHERE workspace_id = ? AND event_key = ?')
+    .bind(workspaceId, eventKey)
+    .first<{ event_key: string }>();
 }
 
 function seedStatements(db: D1Database, workspaceId: string, now: Date) {
@@ -661,11 +815,16 @@ async function syncSourceSnapshot(
   let read: CommerceOrderRead;
   let readOptions: CommerceOptionsRead;
   try {
-    read = await source.getOrder(SYNTHETIC_ORDER_ID, { now });
-    if (read.order.orderId !== SYNTHETIC_ORDER_ID || read.provider.fixtureVerified !== true) {
+    const cached = await cachedCommerceRead(source, now);
+    read = cached.order;
+    readOptions = cached.options;
+    // Re-check the allowlisted fixture at the workspace boundary even when a
+    // bounded cache entry is reused. This keeps a cache hit subject to the
+    // same source validation as a fresh provider read.
+    if (read.order.orderId !== SYNTHETIC_ORDER_ID || read.provider.fixtureVerified !== true
+      || readOptions.provider.fixtureVerified !== true || readOptions.provider.provider !== source.kind) {
       throw new CommerceSourceError('SHOPIFY_FIXTURE_REJECTED', 'The configured commerce source did not return the verified AAM-2048 fixture.');
     }
-    readOptions = await source.getReturnExchangeOptions(read, read.order.items.map((item) => item.itemId), { now });
   } catch (error) {
     if (error instanceof CommerceSourceError) throw sourceErrorWorkflow(error, SYNTHETIC_ORDER_ID);
     throw error;
@@ -790,12 +949,12 @@ async function resolveWorkspace(db: D1Database, principal: Principal, sourceMode
   // and commerce_source_snapshots row above.
   if (!row || row.authenticated_user_id !== identity || row.data_mode !== 'synthetic_only') {
     throw new WorkflowError(403, 'UNAUTHORIZED', 'A valid authenticated commerce workspace is required.', {
-      requiredAction: 'Open the private Site with the authenticated account that owns this workspace.',
+      requiredAction: 'Open the hosted Site with the authenticated account that owns this workspace.',
     });
   }
   if (row.workspace_id !== identity) {
     throw new WorkflowError(403, 'UNAUTHORIZED', 'The commerce workspace does not match the authenticated source.', {
-      requiredAction: 'Open the private Site with the matching authenticated workspace.',
+      requiredAction: 'Open the hosted Site with the matching authenticated workspace.',
     });
   }
   return row;
@@ -1373,6 +1532,41 @@ async function validateCurrentPlan(
   return recalculated;
 }
 
+function terminalPlanPredicate() {
+  return `(status = 'rejected'
+    OR (status = 'staged' AND expires_at <= ?))`;
+}
+
+function reclaimTerminalPlanStatements(db: D1Database, workspaceId: string, now: Date) {
+  const expiresAt = now.toISOString();
+  const terminalPlans = `SELECT plan_id FROM resolution_plans
+    WHERE workspace_id = ? AND ${terminalPlanPredicate()}`;
+  return [
+    // Delete dependents before plans. There are intentionally no foreign keys
+    // on this historical D1 schema, so make the cleanup explicit and atomic.
+    db
+      .prepare(`DELETE FROM resolution_actions
+        WHERE workspace_id = ? AND plan_id IN (${terminalPlans})`)
+      .bind(workspaceId, workspaceId, expiresAt),
+    db
+      .prepare(`DELETE FROM resolution_executions
+        WHERE workspace_id = ? AND plan_id IN (${terminalPlans})`)
+      .bind(workspaceId, workspaceId, expiresAt),
+    db
+      .prepare(`DELETE FROM resolution_plans
+        WHERE workspace_id = ? AND ${terminalPlanPredicate()}`)
+      .bind(workspaceId, expiresAt),
+  ];
+}
+
+function planLimitError(sourceMode: CommerceSourceMode): WorkflowError {
+  return new WorkflowError(429, 'PLAN_LIMIT_REACHED', 'This commerce workspace reached its plan history limit.', {
+    requiredAction: sourceMode === 'synthetic'
+      ? 'Use the page-only reset control before staging another plan.'
+      : 'Read the current plan history before staging another plan.',
+  });
+}
+
 export async function stageResolutionPlan(
   principal: Principal,
   input: {
@@ -1407,13 +1601,18 @@ export async function stageResolutionPlan(
     .prepare('SELECT COUNT(*) AS count FROM resolution_plans WHERE workspace_id = ?')
     .bind(workspaceId)
     .first<{ count: number }>();
-  if (Number(count?.count ?? 0) >= MAX_PLANS_PER_WORKSPACE) {
-    throw new WorkflowError(429, 'PLAN_LIMIT_REACHED', 'This commerce workspace reached its plan history limit.', {
-      requiredAction: sourceState.source.mode === 'synthetic'
-        ? 'Use the page-only reset control before staging another plan.'
-        : 'Read the current plan history before staging another plan.',
-    });
+  const planCount = Number(count?.count ?? 0);
+  if (planCount >= MAX_PLANS_PER_WORKSPACE) {
+    const terminalCount = await db
+      .prepare(`SELECT COUNT(*) AS count FROM resolution_plans
+        WHERE workspace_id = ? AND ${terminalPlanPredicate()}`)
+      .bind(workspaceId, now.toISOString())
+      .first<{ count: number }>();
+    if (Number(terminalCount?.count ?? 0) === 0) throw planLimitError(sourceState.source.mode);
   }
+  const reclaimTerminalPlans = planCount >= MAX_PLANS_PER_WORKSPACE
+    ? reclaimTerminalPlanStatements(db, workspaceId, now)
+    : [];
 
   const calculation = calculateResolutionPlan(order, sourceState.options, input.intents, input.preferredReturnMethod);
   const planId = `PLAN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
@@ -1471,6 +1670,7 @@ export async function stageResolutionPlan(
   );
   try {
     await db.batch([
+      ...reclaimTerminalPlans,
       guard.acquire,
       db
         .prepare(`INSERT INTO resolution_plans
@@ -1530,6 +1730,24 @@ export async function stageResolutionPlan(
     ]);
   } catch (error) {
     if (isMutationGuardFailure(error)) {
+      const currentOrder = await db
+        .prepare('SELECT order_version FROM orders WHERE workspace_id = ? AND order_id = ?')
+        .bind(workspaceId, input.orderId)
+        .first<{ order_version: number }>();
+      const remainingCount = await db
+        .prepare('SELECT COUNT(*) AS count FROM resolution_plans WHERE workspace_id = ?')
+        .bind(workspaceId)
+        .first<{ count: number }>();
+      const remainingTerminalCount = await db
+        .prepare(`SELECT COUNT(*) AS count FROM resolution_plans
+          WHERE workspace_id = ? AND ${terminalPlanPredicate()}`)
+        .bind(workspaceId, now.toISOString())
+        .first<{ count: number }>();
+      if (currentOrder?.order_version === input.expectedOrderVersion
+        && Number(remainingCount?.count ?? 0) >= MAX_PLANS_PER_WORKSPACE
+        && Number(remainingTerminalCount?.count ?? 0) === 0) {
+        throw planLimitError(sourceState.source.mode);
+      }
       throw new WorkflowError(409, 'STALE_ORDER', 'The order changed while this plan was being staged.', {
         resourceId: input.orderId,
         requiredAction: 'Read the current order and options, then stage a new plan.',
@@ -1973,11 +2191,10 @@ export async function makeOrderStale(
   }
   const createdAt = now.toISOString();
   const eventKey = `stale_order:${input.idempotencyKey}`;
-  const existing = await db
-    .prepare('SELECT event_key FROM demo_events WHERE workspace_id = ? AND event_key = ?')
-    .bind(workspaceId, eventKey)
-    .first<{ event_key: string }>();
+  const existing = await existingDemoControlKey(db, workspaceId, eventKey);
   if (existing) throw duplicateExecutionError(SYNTHETIC_ORDER_ID);
+  const controlCapacity = await demoControlCapacity(db, workspaceId);
+  if (demoControlCapacityReached(controlCapacity)) throw demoControlLimitError();
   const { row } = await ownedOrder(db, workspaceId, SYNTHETIC_ORDER_ID, now);
   const sequence = await nextAuditSequence(db, workspaceId);
   const audit = auditStatement(db, workspaceId, sequence, {
@@ -1994,9 +2211,11 @@ export async function makeOrderStale(
     db,
     workspaceId,
     createdAt,
-    `NOT EXISTS (SELECT 1 FROM demo_events WHERE workspace_id = ? AND event_key = ?)
+    `NOT EXISTS (SELECT 1 FROM demo_control_idempotency WHERE workspace_id = ? AND event_key = ?)
+      AND NOT EXISTS (SELECT 1 FROM demo_control_saturation WHERE workspace_id = ?)
+      AND (SELECT COUNT(*) FROM demo_control_idempotency WHERE workspace_id = ?) < ${MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE}
       AND EXISTS (SELECT 1 FROM orders WHERE workspace_id = ? AND order_id = ? AND order_version = ?)`,
-    [workspaceId, eventKey, workspaceId, SYNTHETIC_ORDER_ID, row.order_version],
+    [workspaceId, eventKey, workspaceId, workspaceId, workspaceId, SYNTHETIC_ORDER_ID, row.order_version],
   );
   try {
     await db.batch([
@@ -2005,6 +2224,10 @@ export async function makeOrderStale(
         .prepare('UPDATE orders SET order_version = order_version + 1, updated_at = ? WHERE workspace_id = ? AND order_id = ? AND order_version = ?')
         .bind(createdAt, workspaceId, SYNTHETIC_ORDER_ID, row.order_version),
       db
+        .prepare(`INSERT INTO demo_control_idempotency (workspace_id, event_key, event_type, created_at)
+          VALUES (?, ?, 'stale_plan_test', ?)`)
+        .bind(workspaceId, eventKey, createdAt),
+      db
         .prepare(`INSERT INTO demo_events (workspace_id, event_key, event_type, created_at)
           VALUES (?, ?, 'stale_plan_test', ?)`)
         .bind(workspaceId, eventKey, createdAt),
@@ -2012,7 +2235,12 @@ export async function makeOrderStale(
       guard.release,
     ]);
   } catch (error) {
+    if (isDemoControlLimitFailure(error)) throw demoControlLimitError();
     if (isMutationGuardFailure(error)) {
+      const repeated = await existingDemoControlKey(db, workspaceId, eventKey);
+      if (repeated) throw duplicateExecutionError(SYNTHETIC_ORDER_ID);
+      const currentControlCapacity = await demoControlCapacity(db, workspaceId);
+      if (demoControlCapacityReached(currentControlCapacity)) throw demoControlLimitError();
       throw new WorkflowError(409, 'STALE_ORDER', 'The synthetic order changed before the test scenario completed.', {
         resourceId: SYNTHETIC_ORDER_ID,
         requiredAction: 'Refresh the page before running another stale-state test.',
@@ -2037,10 +2265,7 @@ export async function resetDemoWorkspace(
   }
   const createdAt = now.toISOString();
   const eventKey = `reset:${input.idempotencyKey}`;
-  const existing = await db
-    .prepare('SELECT event_key FROM demo_events WHERE workspace_id = ? AND event_key = ?')
-    .bind(workspaceId, eventKey)
-    .first<{ event_key: string }>();
+  const existing = await existingDemoControlKey(db, workspaceId, eventKey);
   if (existing) {
     return {
       reset: true as const,
@@ -2048,6 +2273,8 @@ export async function resetDemoWorkspace(
       workspace: await snapshotFromDb(db, workspaceId, principal, now),
     };
   }
+  const controlCapacity = await demoControlCapacity(db, workspaceId);
+  if (demoControlCapacityReached(controlCapacity)) throw demoControlLimitError();
   const sequence = await nextAuditSequence(db, workspaceId);
   const audit = auditStatement(db, workspaceId, sequence, {
     eventType: 'demo_reset',
@@ -2061,8 +2288,10 @@ export async function resetDemoWorkspace(
     db,
     workspaceId,
     createdAt,
-    'NOT EXISTS (SELECT 1 FROM demo_events WHERE workspace_id = ? AND event_key = ?)',
-    [workspaceId, eventKey],
+    `NOT EXISTS (SELECT 1 FROM demo_control_idempotency WHERE workspace_id = ? AND event_key = ?)
+      AND NOT EXISTS (SELECT 1 FROM demo_control_saturation WHERE workspace_id = ?)
+      AND (SELECT COUNT(*) FROM demo_control_idempotency WHERE workspace_id = ?) < ${MAX_DEMO_CONTROL_KEYS_PER_WORKSPACE}`,
+    [workspaceId, eventKey, workspaceId, workspaceId],
   );
   try {
     await db.batch([
@@ -2075,6 +2304,10 @@ export async function resetDemoWorkspace(
       db.prepare('DELETE FROM return_policies WHERE workspace_id = ?').bind(workspaceId),
       ...seedStatements(db, workspaceId, now),
       db
+        .prepare(`INSERT INTO demo_control_idempotency (workspace_id, event_key, event_type, created_at)
+          VALUES (?, ?, 'demo_reset', ?)`)
+        .bind(workspaceId, eventKey, createdAt),
+      db
         .prepare(`INSERT INTO demo_events (workspace_id, event_key, event_type, created_at)
           VALUES (?, ?, 'demo_reset', ?)`)
         .bind(workspaceId, eventKey, createdAt),
@@ -2082,11 +2315,9 @@ export async function resetDemoWorkspace(
       guard.release,
     ]);
   } catch (error) {
+    if (isDemoControlLimitFailure(error)) throw demoControlLimitError();
     if (isMutationGuardFailure(error)) {
-      const repeated = await db
-        .prepare('SELECT event_key FROM demo_events WHERE workspace_id = ? AND event_key = ?')
-        .bind(workspaceId, eventKey)
-        .first<{ event_key: string }>();
+      const repeated = await existingDemoControlKey(db, workspaceId, eventKey);
       if (repeated) {
         return {
           reset: true as const,
@@ -2094,6 +2325,8 @@ export async function resetDemoWorkspace(
           workspace: await snapshotFromDb(db, workspaceId, principal, now),
         };
       }
+      const currentControlCapacity = await demoControlCapacity(db, workspaceId);
+      if (demoControlCapacityReached(currentControlCapacity)) throw demoControlLimitError();
     }
     throw error;
   }
@@ -2106,12 +2339,13 @@ export async function recordRejectedOperation(
 ) {
   const now = new Date();
   const { db, workspaceId } = await readyRepository(principal, now);
+  const resourceId = canonicalAuditResourceId(input.resourceId);
   const sequence = await nextAuditSequence(db, workspaceId);
   const audit = auditStatement(db, workspaceId, sequence, {
     eventType: 'workflow_rejected',
     toolName: input.toolName ?? null,
-    resourceType: input.resourceId ? 'workflow_resource' : 'workspace',
-    resourceId: input.resourceId ?? null,
+    resourceType: resourceId ? 'workflow_resource' : 'workspace',
+    resourceId,
     actorId: principal.id,
     outcome: 'rejected',
     details: { operation: input.operation, code: input.code },
