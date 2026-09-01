@@ -1,6 +1,6 @@
 # Devpost Form Packet
 
-Draft prepared for the WebMCP Challenge. Nothing has been submitted. The corrected demo is saved privately in YouTube draft `SdPH6nQEkvc`; it is not a public submission link. Values marked `OWNER CHOICE` or `PENDING` must be completed or verified by the owner before the final submission.
+Draft prepared for the WebMCP Challenge. Nothing has been submitted. The corrected demo is public at `https://www.youtube.com/watch?v=SdPH6nQEkvc` and was verified playable without authentication. Values marked `OWNER CHOICE` must be completed by the owner before the final submission.
 
 ## Project identity
 
@@ -42,21 +42,21 @@ Select `New` (or the exact current Devpost option with the same meaning). This i
 
 ### 28254 — Live URL
 
-`PENDING OWNER PUBLICATION AND CLEAN-SESSION VERIFICATION: [PUBLIC SITE URL NOT YET CLEARED]`
+`https://accessible-action-mode-returns.tinatsntx.chatgpt.site/`
 
-The current owner-only deployment is recorded in the release audit, but it must not be represented as judge-accessible until the owner approves the Site access change and the final browser smoke passes.
+The public page returned `200` anonymously; protected APIs returned `401` without supported platform identity. The authenticated in-app-browser smoke discovered exactly five live tools.
 
 ### 28256 — Public repository
 
-`PENDING OWNER LICENSE AND PUBLIC-VISIBILITY APPROVAL: [CLEAN PUBLIC SNAPSHOT REPOSITORY URL NOT YET SELECTED]`
+`https://github.com/tinatsntx/accessible-action-mode-returns-public`
 
-The private development repository is not the publication target; assemble and scan a clean public snapshot after the owner selects an open-source license and approves visibility.
+This is the approved clean Apache-2.0 public snapshot. The private development repository and its history remain private.
 
 ### 28257 — Tested agents / clients
 
 `ChatGPT in-app browser (primary target); Chrome 149+ with WebMCP enabled (secondary target).`
 
-Add the final clean-session result after it is recorded. Do not claim a client passed if the corresponding smoke test has not been run.
+The primary ChatGPT in-app-browser smoke passed. Chrome 149+ remains the secondary target; do not claim an unrecorded client smoke.
 
 ### 28258 — AI tools
 
@@ -100,7 +100,7 @@ Use the final Live URL in ChatGPT's in-app browser, or in Chrome 149+ with WebMC
 
 ### Demo video
 
-- Public YouTube URL: `PENDING — corrected private draft SdPH6nQEkvc has title, thumbnail, captions, audience setting, and checks complete; publish it and verify logged-out playback.`
+- Public YouTube URL: `https://www.youtube.com/watch?v=SdPH6nQEkvc`
 - Local narrated master: retained outside the repository for owner review and recovery.
 - Narration source: `docs/submission/DEMO_NARRATION.txt`
 - Corrected duration: 2:48, with audio; it serves as both the explainer and working WebMCP demonstration.
@@ -113,19 +113,17 @@ Use the final Live URL in ChatGPT's in-app browser, or in Chrome 149+ with WebMC
 4. `docs/submission/screenshots/05-applied-once.png` — approved plan applied once in the local simulation.
 5. `docs/submission/screenshots/06-duplicate-blocked.png` — repeat apply rejected without a second effect.
 
-## Exact unresolved public URLs
+## Verified public URLs
 
-Keep these unresolved until the owner gates are satisfied; do not replace `PENDING` with an implied success.
-
-- Live demo final value: `PENDING — public Site URL not yet cleared` (current deployment is owner-only until approved).
-- Public repository final value: `PENDING — clean public snapshot repository URL not yet selected` (visibility and license approval pending).
-- YouTube demo final value: `PENDING — corrected private draft SdPH6nQEkvc uploaded; public publication and logged-out verification remain required.`
+- Live demo final value: `https://accessible-action-mode-returns.tinatsntx.chatgpt.site/`
+- Public repository final value: `https://github.com/tinatsntx/accessible-action-mode-returns-public`
+- YouTube demo final value: `https://www.youtube.com/watch?v=SdPH6nQEkvc`
 
 ## Owner completion checklist
 
 - [ ] Complete owner-choice fields 28249, 28250, 28259, and 28260 accurately.
-- [ ] Select an open-source license and approve public repository visibility.
-- [ ] Approve judge-accessible Site access and verify a clean browser session.
-- [ ] Publish the under-three-minute narrated video on YouTube after final action-time confirmation and verify logged-out playback.
-- [ ] Replace the three public-link placeholders with verified URLs.
+- [x] Select an open-source license and approve public repository visibility (Apache-2.0).
+- [x] Approve judge-accessible Site access and verify the anonymous edge boundary.
+- [x] Publish the under-three-minute narrated video on YouTube and verify logged-out playback.
+- [x] Replace the three public-link placeholders with verified URLs.
 - [ ] Create/finalize the Devpost project and obtain explicit final-submit confirmation before submitting.

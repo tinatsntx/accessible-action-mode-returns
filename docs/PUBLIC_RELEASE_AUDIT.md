@@ -2,40 +2,41 @@
 
 Audit date: 2026-08-31
 
-Status: **release candidate and private media are prepared; public owner gates remain closed**.
+Status: **public release surfaces are live and verified; Devpost has not been submitted**.
 
-## Current private state
+## Current release state
 
 | Surface | State |
 | --- | --- |
-| GitHub repository | Private development repository; its reachable history is not the publication target |
-| Default branch | `main` |
+| GitHub repository | Clean public Apache-2.0 snapshot: `https://github.com/tinatsntx/accessible-action-mode-returns-public` |
+| Public release commit | `252414e5cec3a668eab6ea9436d10465449d74b9` on `main` |
 | Submission-safe fallback | Protected tag and branch at `1b3665d53c5f2360eb390ef7809f80ab69949a4b` |
-| Public release path | A separate clean public snapshot is planned; no public repository has been created or published |
+| Private development source | Private `shopify-live-proof` branch at `beba2b6d8fad24a6dd482f8d3878111177a64194` |
 | Shopify work | Private `shopify-live-proof` branch; verified Levels 1–2 read-only proof against AAM Returns Test |
-| Site | Private/owner-only; version 6 deployed from `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457` |
-| License | Not selected or added |
-| Public video | Corrected 2:48 YouTube draft (`SdPH6nQEkvc`) is private; title, thumbnail, English captions, audience setting, and checks are complete; not published |
+| Site | Public version 7 deployed from private source SHA `beba2b6d8fad24a6dd482f8d3878111177a64194`: `https://accessible-action-mode-returns.tinatsntx.chatgpt.site/` |
+| License | Apache-2.0, visible in the public repository |
+| Public video | Corrected 2:48 YouTube video: `https://www.youtube.com/watch?v=SdPH6nQEkvc`; anonymous playback verified |
 | Devpost | Not submitted |
-| Judge credentials/access | Not issued |
+| Judge credentials/access | No testing credentials required; protected workspace APIs require the supported platform identity |
 | Shopify integration | Read-only development-store path verified; live return processing remains out of scope |
 
 ## Current Shopify proof boundary
 
 The 2026-08-30 proof targets `AAM Returns Test` (`aam-returns-test.myshopify.com`), a Basic Dev store with `shop.plan.partnerDevelopment = true`. The fictional, test-only, paid, fulfilled order `AAM-2048` contains three items: a `$74.00` jacket, `$96.00` stone shoes, and a `$119.00` coffee maker. Read-only `returnableFulfillments` and `returnCalculate` verified the hero result: jacket refund `$74.00`, size-9 shoe exchange at `$0.00`, and coffee-maker keep.
 
-This is Shopify Levels 1–2 read-only proof. Staging and apply use isolated local D1 simulation. No live return, refund, label, fulfillment, exchange, or production merchant mutation occurred, and `returnProcess` was never used. Levels 3–4 remain owner-gated and were not attempted. This audit records the owner-only deployment and remote CI evidence but does not claim public publication or Devpost submission.
+This is Shopify Levels 1–2 read-only proof. Staging and apply use isolated local D1 simulation. No live return, refund, label, fulfillment, exchange, or production merchant mutation occurred, and `returnProcess` was never used. Levels 3–4 remain owner-gated and were not attempted. This audit records the public demonstration release but does not claim Devpost submission.
 
 ## Release-candidate verification
 
 As reverified locally on 2026-08-31:
 
-- 87 of 87 Vitest tests passed across eight files.
+- 109 of 109 Vitest tests passed across nine files.
 - 2 of 2 Playwright tests passed.
 - Typecheck, lint, production build, diff check, and production-only dependency audit passed locally; the production audit reported zero vulnerabilities.
-- GitHub Actions run `33401292677` passed at exact source SHA `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457`, including install, typecheck, lint, 87 Vitest tests, 2 Playwright tests, and build.
+- Private GitHub Actions run `33427396243` passed at source SHA `beba2b6d8fad24a6dd482f8d3878111177a64194`.
+- Public GitHub Actions run `33453547721` passed at public SHA `252414e5cec3a668eab6ea9436d10465449d74b9`, including install, typecheck, lint, 109 Vitest tests, 2 Playwright tests, and build.
 
-The clean public snapshot must receive a final scan after it is assembled. The CI run and owner-authenticated journey do not establish public access or a clean-session judge result.
+The clean public snapshot passed final secret, sensitive-file, link, build, accessibility, and browser scans. Anonymous edge checks returned `200` for the Site root and `401` for protected API calls, including forged identity headers. The authenticated in-app-browser smoke found exactly five live tool descriptors and no approval/reject/reset tool.
 
 ## Private Site version-6 journey evidence
 
@@ -59,11 +60,8 @@ This is private owner-session evidence only. The apply result changed isolated a
 
 ## Owner decisions still required
 
-- Choose an open-source license for the clean public snapshot.
-- Approve the exact release commit and the clean public snapshot repository.
-- Approve judge/public Site access.
-- Provide the final action-time confirmation and publish the corrected demo video.
-- Approve the final Devpost content and submission.
+- Complete the Devpost submitter type, country, learning-level, and career-value fields.
+- Approve the final Devpost content and submission with a separate explicit confirmation.
 - If desired later, separately authorize Shopify Levels 3–4 request/processing work with an explicit mutation and production-safety review. That work is not part of this audit.
 
 No checked submission item should be inferred from this audit. See [OWNER_GATES.md](OWNER_GATES.md), [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md), and [TEN_X_VERIFICATION.md](TEN_X_VERIFICATION.md).

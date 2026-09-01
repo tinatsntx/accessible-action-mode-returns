@@ -10,25 +10,25 @@ Say what you need, review one clear return or exchange plan, and approve it only
 
 This is an internal, paste-ready Devpost draft. Nothing has been submitted. The project is a new, separate returns-and-exchanges build created during The WebMCP Challenge. It reuses entrant-owned WebMCP safety and shared-state infrastructure from an earlier synthetic project, while the commerce model, tools, policy, accessible shopper experience, fixtures, evaluations, and demonstration were newly implemented here.
 
-The release candidate, corrected screenshots, and narrated 2:48 demo video are prepared. Private Site version 6 at exact source SHA `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457` passed an owner-authenticated in-app-browser smoke for `AAM-2048`, showing the generic `Signed-in shopper` label, exactly five live WebMCP descriptors, and no console errors. GitHub Actions run `33401292677` passed install, typecheck, lint, 87 Vitest tests, 2 Playwright tests, and build at that SHA. The corrected video is saved as private YouTube draft `SdPH6nQEkvc` with its thumbnail, English captions, audience setting, and checks complete. The remaining owner-gated items are selecting an open-source license, creating and approving a clean public snapshot repository, making the Site judge-accessible, making the video public after final action-time confirmation, completing personal form fields, and approving the final Devpost submission.
+The release candidate, corrected screenshots, public Site, Apache-2.0 public source snapshot, and narrated 2:48 demo video are ready. Site version 7 was deployed from hardened private source SHA `beba2b6d8fad24a6dd482f8d3878111177a64194`; its authenticated smoke exposed exactly five WebMCP tools and returned Shopify-authoritative fictional order `AAM-2048`, while anonymous edge checks returned `200` for the page and `401` for protected APIs. Public repository CI run `33453547721` passed install, typecheck, lint, 109 Vitest tests, 2 Playwright tests, and build at public release SHA `252414e5cec3a668eab6ea9436d10465449d74b9`. The corrected YouTube video is public and independently playable without authentication. The remaining owner-gated items are completing the personal form fields and explicitly approving the final Devpost submission.
 
 ## Public Demo Link
 
-`TBD — owner approval required before changing the current owner-only Site to judge-accessible access`
+https://accessible-action-mode-returns.tinatsntx.chatgpt.site/
 
-The current owner-only deployment is recorded in `docs/PUBLIC_RELEASE_AUDIT.md`; no judge-accessible public Site link has been approved.
+The public deployment and its authenticated/anonymous smoke evidence are recorded in `docs/PUBLIC_RELEASE_AUDIT.md`.
 
 ## Public Repository Link
 
-`TBD — owner must select a license and approve a clean public snapshot repository`
+https://github.com/tinatsntx/accessible-action-mode-returns-public
 
-The private development repository is not the publication target; insert the clean snapshot URL only after it is created, scanned, and approved.
+The public repository is a clean Apache-2.0 snapshot with fresh history; the private development repository remains private.
 
 ## Demo Video
 
-`TBD — corrected private YouTube draft SdPH6nQEkvc is ready; make it public after final action-time confirmation and verify logged-out playback`
+https://www.youtube.com/watch?v=SdPH6nQEkvc
 
-The single video serves as both the project explainer and working WebMCP demonstration. It includes audio and is below the three-minute limit.
+The single public video serves as both the project explainer and working WebMCP demonstration. It includes audio, is below the three-minute limit, and was verified playable without authentication.
 
 ## Project metadata
 
@@ -39,7 +39,7 @@ The single video serves as both the project explainer and working WebMCP demonst
 - **Submitter type:** `TBD — Individual, Team of Individuals, or Organization`
 - **Country:** `TBD — owner selects the accurate country or countries of residence`
 - **Organization:** `TBD — leave blank unless applicable`
-- **Target AI clients:** ChatGPT in-app browser (primary target); Chrome 149+ with WebMCP enabled (secondary target). The version-6 owner-authenticated in-app-browser journey discovered exactly five live WebMCP descriptors, read and staged `AAM-2048`, enforced ordinary-page approval, applied the approved plan once in `simulated_only` mode, rejected a duplicate apply, and produced no console errors. A clean-session judge smoke remains a release gate.
+- **Target AI clients:** ChatGPT in-app browser (primary target); Chrome 149+ with WebMCP enabled (secondary target). The owner-authenticated in-app-browser journey discovered exactly five live WebMCP descriptors, read and staged `AAM-2048`, enforced ordinary-page approval, applied the approved plan once in `simulated_only` mode, rejected a duplicate apply, and produced no console errors. Public Site edge checks also passed without exposing protected workspace data.
 - **AI tools used:** ChatGPT as the browser-agent client; Codex as the development assistant for specification, implementation, tests, accessibility checks, and deployment preparation.
 - **Learning level:** `TBD — None, Moderate, or Significant`
 - **AI career value:** `TBD — Yes or No`
@@ -136,13 +136,14 @@ This is not a live returns integration. Staging and apply use an isolated local 
 
 As reverified locally and in remote CI on August 31, 2026:
 
-- Combined unit/integration suite: **87 of 87 passed** across eight files.
+- Combined unit/integration suite: **109 of 109 passed** across nine files.
 - Playwright end-to-end suite: **2 of 2 passed**.
 - Typecheck, lint, production build, diff check, and runtime dependency audit: passed locally; the production-only audit reported zero vulnerabilities.
-- GitHub Actions run `33401292677` passed at exact source SHA `2e8fd0a7f36667db76eeba0f39960b4fa1e0c457`, including install, typecheck, lint, 87 Vitest tests, 2 Playwright tests, and build.
+- Private GitHub Actions run `33427396243` passed at source SHA `beba2b6d8fad24a6dd482f8d3878111177a64194`.
+- Public GitHub Actions run `33453547721` passed at public SHA `252414e5cec3a668eab6ea9436d10465449d74b9`, including install, typecheck, lint, 109 Vitest tests, 2 Playwright tests, and build.
 - The tests cover authentication, validation, deterministic policy, the five tool contracts, migrations, workspace isolation, approval, expiry and stale-state guards, atomic exactly-once apply, reset, audit ordering, indexes, and Shopify adapter reads.
 
-The owner-authenticated in-app-browser journey for version 6 also passed against `AAM-2048`. It showed the generic `Signed-in shopper` label, discovered exactly five live WebMCP descriptors, read Shopify-authoritative order and option data, staged the exact `$74.00` refund / size-9 `$0.00` exchange / keep plan, rejected apply before ordinary-page approval, read back the approved plan, applied it once in `simulated_only` mode, rejected a duplicate apply without a second effect, and produced no console errors. A clean-session judge smoke must still be completed after public access is approved.
+The owner-authenticated in-app-browser journey also passed against `AAM-2048`. It showed the generic `Signed-in shopper` label, discovered exactly five live WebMCP descriptors, read Shopify-authoritative order and option data, staged the exact `$74.00` refund / size-9 `$0.00` exchange / keep plan, rejected apply before ordinary-page approval, read back the approved plan, applied it once in `simulated_only` mode, rejected a duplicate apply without a second effect, and produced no console errors. Version 7 retained the five-tool contract and passed authenticated source smoke plus anonymous edge-boundary checks.
 
 ## Screenshot Shot List
 
@@ -152,7 +153,7 @@ The owner-authenticated in-app-browser journey for version 6 also passed against
 4. [Exactly-once apply](docs/submission/screenshots/05-applied-once.png) — approved plan applied once in the local simulation.
 5. [Duplicate protection](docs/submission/screenshots/06-duplicate-blocked.png) — repeated apply rejected without a second simulated effect.
 
-## Testing instructions — finalize after the public release gate
+## Testing instructions
 
 Use the final **Live demo URL** above in ChatGPT’s in-app browser, or Chrome 149+ with WebMCP enabled. If the deployment requires authentication, use the minimum synthetic-demo access instructions supplied in the Devpost form; do not use real customer or merchant credentials.
 
@@ -184,7 +185,7 @@ The future product is not “an AI that gives refunds.” The intended product i
 - The public challenge experience uses fictional data and a local D1 execution simulation.
 - Shopify development-store evidence is read-only; no live return, refund, exchange, label, payment, fulfillment, or inventory mutation occurs.
 - This release is not a downloadable Shopify app and does not include per-shop OAuth, billing, compliance webhooks, or App Store distribution.
-- Judge-accessible Site behavior and logged-out YouTube playback remain release gates until the final access and publication actions are completed.
+- The public page is judge-accessible, while protected workspace APIs require the supported platform identity; there are no shared testing credentials.
 
 ## TODO Official Form Fields
 
@@ -193,15 +194,15 @@ The future product is not “an AI that gives refunds.” The intended product i
 - **Organization:** `TBD — leave blank unless applicable`
 - **Learning level:** `TBD — None, Moderate, or Significant`
 - **AI career value:** `TBD — Yes or No`
-- **Testing instructions / credentials:** `TBD — provide only the minimum synthetic-demo instructions needed by judges`
+- **Testing instructions / credentials:** Use the public Site in ChatGPT's in-app browser; no separate testing credentials are required.
 
 Owner completion checklist:
 
-- [ ] Select and add an open-source license.
-- [ ] Approve the exact release commit and clean public snapshot repository visibility.
-- [ ] Approve and verify judge-accessible Site behavior from a clean session.
-- [ ] Record and approve the under-three-minute demo video with audio.
-- [ ] Publish the corrected video publicly on YouTube after final action-time confirmation and test logged-out playback.
-- [ ] Replace the three submission-link placeholders.
+- [x] Select and add an open-source license (Apache-2.0).
+- [x] Approve the exact release commit and clean public snapshot repository visibility.
+- [x] Approve and verify judge-accessible Site behavior and protected API boundaries.
+- [x] Record and approve the under-three-minute demo video with audio.
+- [x] Publish the corrected video publicly on YouTube and test logged-out playback.
+- [x] Replace the three submission-link placeholders.
 - [ ] Complete the remaining personal Devpost form fields accurately.
 - [ ] Create/finalize the Devpost project and submit before the official deadline.

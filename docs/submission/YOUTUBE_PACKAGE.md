@@ -1,6 +1,6 @@
 # YouTube publication package
 
-The corrected demo is saved in YouTube Studio as private draft `SdPH6nQEkvc` with its title, description, custom thumbnail, English timed captions, audience setting, and copyright checks complete. It has not been made public.
+The corrected demo is public at `https://www.youtube.com/watch?v=SdPH6nQEkvc` with its title, public description, custom thumbnail, English timed captions, audience setting, and copyright checks complete. Anonymous playback was verified on 2026-08-31.
 
 ## Video title
 
@@ -26,8 +26,8 @@ WebMCP keeps the workflow explicit and synchronized with the normal page: the ag
 
 The final candidate uses OpenAI's `marin` text-to-speech voice. The narration is AI-generated and is not a human voice; English captions are provided for accessibility.
 
-Live demo: [PENDING PUBLIC SITE URL]
-Public source repository: [PENDING CLEAN PUBLIC SNAPSHOT REPOSITORY URL]
+Live demo: https://accessible-action-mode-returns.tinatsntx.chatgpt.site/
+Public source repository: https://github.com/tinatsntx/accessible-action-mode-returns-public
 
 Built for the WebMCP Challenge.
 
@@ -53,8 +53,8 @@ WebMCP, Model Context Protocol, AI agents, agentic commerce, Shopify, Shopify de
 - Use the uploaded `accessible-action-mode-demo-redacted-final.mp4` from the local `submission-video-v3` working folder.
 - Attach `accessible-action-mode-demo.en.srt` as English subtitles, then review the first, middle, and final captions in YouTube Studio.
 - Keep the clear AI-narration disclosure: the voice is OpenAI `marin` text-to-speech, AI-generated, and not a human voice.
-- Replace the pending Site and clean-snapshot repository links, then confirm both are publicly accessible before making the video public.
-- Make the video public only after the final publication confirmation; the challenge requires a public YouTube demo link.
+- The public Site and clean-snapshot repository links were inserted and verified before publication.
+- Final action-time publication confirmation was received; the video is public and anonymously playable.
 - Keep the safety disclosure intact. Do not add live-store credentials, customer information, payment data, or claims that the demo performs real refunds or fulfillment.
 - Confirm the uploaded runtime remains under three minutes and that audio is present.
 
@@ -66,8 +66,8 @@ No testing credentials are required. The dataset is fictional and synthetic. The
 
 ## Release placeholders
 
-- Video file: local working copy retained outside the repository as `accessible-action-mode-demo-redacted-final.mp4`; corrected YouTube draft `SdPH6nQEkvc`: private and not judge-accessible; final public URL: `[PENDING PUBLICATION]`
+- Video file: local working copy retained outside the repository as `accessible-action-mode-demo-redacted-final.mp4`; public YouTube URL: `https://www.youtube.com/watch?v=SdPH6nQEkvc`
 - Captions: `docs/submission/accessible-action-mode-demo.en.srt`
-- Live demo: `[PENDING PUBLIC SITE URL]`
-- Public repository: `[PENDING PUBLIC REPOSITORY URL]`
+- Live demo: `https://accessible-action-mode-returns.tinatsntx.chatgpt.site/`
+- Public repository: `https://github.com/tinatsntx/accessible-action-mode-returns-public`
 - Thumbnail: `public/og.png` (or the approved social-preview asset)
